@@ -15,6 +15,7 @@ export function useDraft(key, value, { enabled = true } = {}) {
   const timer = useRef(null);
   const latest = useRef(value);
   latest.current = value;
+  const closed = useRef(false); // saved or discarded: never write this draft again
 
   // restore on mount
   useEffect(() => {
@@ -34,14 +35,14 @@ export function useDraft(key, value, { enabled = true } = {}) {
   useEffect(() => {
     if (!enabled || !loaded) return;
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => { setDraft(key, latest.current).catch(() => {}); }, 400);
+    timer.current = setTimeout(() => { if (!closed.current) setDraft(key, latest.current).catch(() => {}); }, 400);
     return () => clearTimeout(timer.current);
   }, [key, value, enabled, loaded]);
 
   // immediate flush right before the tab is backgrounded/discarded
   useEffect(() => {
-    if (!enabled) return;
-    const flush = () => { setDraft(key, latest.current).catch(() => {}); };
+    if (!enabled || !loaded) return; // before loading, the empty form would overwrite the draft
+    const flush = () => { if (!closed.current) setDraft(key, latest.current).catch(() => {}); };
     const onVisibility = () => { if (document.visibilityState === 'hidden') flush(); };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', flush);
@@ -49,7 +50,7 @@ export function useDraft(key, value, { enabled = true } = {}) {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', flush);
     };
-  }, [key, enabled]);
+  }, [key, enabled, loaded]);
 
-  return { restored, loaded, discard: () => clearDraft(key).catch(() => {}) };
+  return { restored, loaded, discard: () => { closed.current = true; clearDraft(key).catch(() => {}); } };
 }

@@ -27,6 +27,17 @@ const config = {
     password: process.env.ADMIN_PASSWORD || '',
   },
   uploadsDir: process.env.UPLOADS_DIR || path.join(__dirname, '..', '..', 'uploads'),
+  photoTest: process.env.PHOTO_TEST === '1', // full-resolution upload test page
+  // Photos go to Alibaba Cloud OSS when OSS_BUCKET is set, otherwise to uploadsDir.
+  oss: {
+    enabled: Boolean(process.env.OSS_BUCKET),
+    bucket: process.env.OSS_BUCKET || '',
+    ...(process.env.OSS_BUCKET && {
+      region: required('OSS_REGION'),
+      accessKeyId: required('OSS_ACCESS_KEY_ID'),
+      accessKeySecret: required('OSS_ACCESS_KEY_SECRET'),
+    }),
+  },
   nextcloud: {
     url: (process.env.NEXTCLOUD_URL || '').replace(/\/+$/, ''),
     user: process.env.NEXTCLOUD_USER || '',

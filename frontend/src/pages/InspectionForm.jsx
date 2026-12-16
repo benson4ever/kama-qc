@@ -3,9 +3,11 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useDraft } from '../hooks/useDraft';
 import DefectChecklist from '../components/DefectChecklist';
-import PhotoUploader from '../components/PhotoUploader';
+import PhotoUploader, { photosPreparing, PREPARING_MESSAGE } from '../components/PhotoUploader';
 import ResultToggle from '../components/ResultToggle';
 import Lightbox from '../components/Lightbox';
+import SavingOverlay from '../components/SavingOverlay';
+import { useSaver, savedPhoto, isNewPhoto, markPhoto, unsavePhotos } from '../lib/useSaver';
 import { uid } from '../lib/uid';
 
 const EMPTY = {
@@ -14,14 +16,8 @@ const EMPTY = {
 };
 const DRAFT_KEY = 'draft:inspection';
 
-function photoFormData(p, kind, productId) {
-  const fd = new FormData();
-  fd.append('photo', p.blob, 'photo.jpg');
-  fd.append('caption', p.caption || '');
-  if (kind) fd.append('kind', kind);
-  if (productId) fd.append('product_id', productId);
-  return fd;
-}
+const DISCARD_MESSAGE = 'Discard this report? The text and photos you added will be deleted. 放弃此报告？已填写的内容和照片将被删除。';
+
 function numericForm(f) {
   return {
     ...f,
@@ -57,13 +53,20 @@ export default function InspectionForm() {
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(isNew);
   const [draftRestored, setDraftRestored] = useState(false);
+  const { progress, run } = useSaver();
+  const [saveKey, setSaveKey] = useState(uid);     // marks this report, so an interrupted save is never created twice
+  const [savedId, setSavedId] = useState(null);    // set once the server has the report but not yet everything in it
+  // changed in place, never replaced: the draft holds the same arrays
   const removedIssueIds = useRef([]);
   const removedPhotoIds = useRef([]);
   const removedProductIds = useRef([]);
   const applied = useRef(false);
 
   const { restored, loaded: draftLoaded, discard } = useDraft(
-    DRAFT_KEY, { form, selected, customs, products, packaging, measurements }, { enabled: isNew }
+    DRAFT_KEY, {
+      form, selected, customs, products, packaging, measurements, saveKey, savedId,
+      removed: { issues: removedIssueIds.current, photos: removedPhotoIds.current, products: removedProductIds.current },
+    }, { enabled: isNew }
   );
 
   useEffect(() => {
@@ -86,7 +89,7 @@ export default function InspectionForm() {
       });
       const sel = {}; const cust = [];
       for (const it of insp.issues) {
-        const photos = (it.photos || []).map((p) => ({ id: p.id, file_path: p.file_path, caption: p.caption || '' }));
+        const photos = (it.photos || []).map(savedPhoto);
         if (it.defect_id) sel[it.defect_id] = { issueId: it.id, pcs_found: String(it.pcs_found), photos, removedPhotoIds: [] };
         else cust.push({ key: uid(), issueId: it.id, custom_description: it.custom_description || '', pcs_found: String(it.pcs_found), classification: it.defect_classification || '', photos, removedPhotoIds: [] });
       }
@@ -97,7 +100,7 @@ export default function InspectionForm() {
       const meas = [];
       let orphan = null;
       for (const ph of insp.photos || []) {
-        const item = { id: ph.id, file_path: ph.file_path, caption: ph.caption || '' };
+        const item = savedPhoto(ph);
         if (ph.kind === 'packaging') { pack.push(item); continue; }
         if (ph.kind === 'measurement') { meas.push(item); continue; }
         let target = ph.product_id ? byProductId[ph.product_id] : null;
@@ -125,6 +128,12 @@ export default function InspectionForm() {
       setProducts(prods);
       setPackaging(restored.packaging || []);
       setMeasurements(restored.measurements || []);
+      if (restored.saveKey) setSaveKey(restored.saveKey);
+      setSavedId(restored.savedId || null);
+      const gone = restored.removed || {};
+      removedIssueIds.current.push(...(gone.issues || []));
+      removedPhotoIds.current.push(...(gone.photos || []));
+      removedProductIds.current.push(...(gone.products || []));
       setDraftRestored(true);
     }
   }, [isNew, draftLoaded, restored]);
@@ -137,7 +146,7 @@ export default function InspectionForm() {
       if (cur.issueId) removedIssueIds.current.push(cur.issueId);
       const next = { ...selected }; delete next[d.id]; setSelected(next);
     } else {
-      setSelected({ ...selected, [d.id]: { pcs_found: '', photos: [], removedPhotoIds: [] } });
+      setSelected({ ...selected, [d.id]: { key: uid(), pcs_found: '', photos: [], removedPhotoIds: [] } });
     }
   }
   const changePcs = (defectId, val) => setSelected((p) => ({ ...p, [defectId]: { ...p[defectId], pcs_found: val } }));
@@ -208,63 +217,125 @@ export default function InspectionForm() {
   const inspectedQty = parseInt(form.total_inspected, 10) || 0;
   const pct = (n) => `${((n / inspectedQty) * 100).toFixed(2)}%`;
 
+  const hasDescription = (c) => !!c.custom_description.trim();
+
+  // Create the report, or update it. A report begun by an interrupted save is
+  // continued; if someone deleted it meanwhile, start over with everything on this phone.
+  async function ensureInspection(net) {
+    let doc = { selected, customs, products, packaging, measurements };
+    const payload = numericForm(form);
+    if (!isNew) { await net.patch(`/inspections/${id}`, payload); return { inspId: id, doc }; }
+    let sid = savedId; let key = saveKey;
+    for (let again = false; ; again = true) {
+      try {
+        if (!sid) {
+          const created = await net.create('/inspections', { ...payload, issues: [] }, `report:${key}`);
+          sid = created.id; setSavedId(sid);
+          if (!created.replayed) return { inspId: sid, doc };
+        }
+        await net.patch(`/inspections/${sid}`, payload);
+        return { inspId: sid, doc };
+      } catch (e) {
+        if (e.status !== 404 || again) throw e;
+        sid = null; setSavedId(null);
+        key = uid(); setSaveKey(key);
+        const fresh = (x) => ({ ...x, issueId: null, photos: unsavePhotos(x.photos), removedPhotoIds: [] });
+        doc = {
+          selected: Object.fromEntries(Object.entries(selected).map(([k, x]) => [k, fresh(x)])),
+          customs: customs.map(fresh),
+          products: products.map((p) => ({ ...p, productId: null, front: unsavePhotos(p.front), back: unsavePhotos(p.back) })),
+          packaging: unsavePhotos(packaging),
+          measurements: unsavePhotos(measurements),
+        };
+        setSelected(doc.selected); setCustoms(doc.customs); setProducts(doc.products);
+        setPackaging(doc.packaging); setMeasurements(doc.measurements);
+        for (const r of [removedIssueIds, removedPhotoIds, removedProductIds]) r.current.length = 0;
+      }
+    }
+  }
+
+  // Each saved piece is marked in the form at once, so saving again continues where it stopped.
+  async function saveAll(net) {
+    const { inspId, doc } = await ensureInspection(net);
+    const base = `/inspections/${inspId}`;
+    for (const [ref, path] of [[removedIssueIds, 'issues'], [removedProductIds, 'products'], [removedPhotoIds, 'photos']]) {
+      while (ref.current.length) { await net.del(`${base}/${path}/${ref.current[0]}`); ref.current.shift(); }
+    }
+
+    for (const p of doc.products) {
+      const product_ref = (p.product_ref || '').trim();
+      if (!p.productId && !p.front.some(isNewPhoto) && !p.back.some(isNewPhoto) && !product_ref) continue; // skip untouched empty cards
+      const mark = (fn) => setProducts((cur) => cur.map((x) => (x.key === p.key ? fn(x) : x)));
+      let productId = p.productId; let current = !productId;
+      if (!productId) {
+        const created = await net.create(`${base}/products`, { product_ref }, `product:${inspId}:${p.key}`);
+        productId = created.id; current = !created.replayed;
+        mark((x) => ({ ...x, productId }));
+      }
+      if (!current) await net.patch(`${base}/products/${productId}`, { product_ref });
+      for (const side of ['front', 'back']) {
+        await net.photos(`${base}/photos`, p[side], { kind: `product_${side}`, product_id: productId },
+          (ph, patch) => mark((x) => ({ ...x, [side]: markPhoto(x[side], ph, patch) })));
+      }
+    }
+    await net.photos(`${base}/photos`, doc.packaging, { kind: 'packaging' }, (ph, patch) => setPackaging((cur) => markPhoto(cur, ph, patch)));
+    await net.photos(`${base}/photos`, doc.measurements, { kind: 'measurement' }, (ph, patch) => setMeasurements((cur) => markPhoto(cur, ph, patch)));
+
+    const issues = [
+      ...Object.entries(doc.selected).map(([defectId, s]) => ({
+        s, key: s.key || defectId, payload: { defect_id: defectId, pcs_found: s.pcs_found },
+        mark: (fn) => setSelected((cur) => (cur[defectId] ? { ...cur, [defectId]: fn(cur[defectId]) } : cur)),
+      })),
+      ...doc.customs.filter(hasDescription).map((c) => ({
+        s: c, key: c.key, payload: { custom_description: c.custom_description, pcs_found: c.pcs_found, classification: c.classification },
+        mark: (fn) => setCustoms((cur) => cur.map((x) => (x.key === c.key ? fn(x) : x))),
+      })),
+    ];
+    for (const { s, key, payload, mark } of issues) {
+      let issueId = s.issueId; let current = !issueId;
+      if (!issueId) {
+        const created = await net.create(`${base}/issues`, payload, `issue:${inspId}:${key}`);
+        issueId = created.id; current = !created.replayed;
+        mark((x) => ({ ...x, issueId }));
+      }
+      const url = `${base}/issues/${issueId}`;
+      if (!current) await net.patch(url, payload);
+      for (const pid of s.removedPhotoIds || []) await net.del(`${url}/photos/${pid}`);
+      await net.photos(`${url}/photos`, s.photos, {}, (ph, patch) => mark((x) => ({ ...x, photos: markPhoto(x.photos, ph, patch) })));
+    }
+    return inspId;
+  }
+
   async function save() {
     setErr('');
     if (!form.supplier_id) { setErr('Please choose a supplier.'); return; }
-    if (customs.some((c) => c.custom_description.trim() && c.classification !== 'major' && c.classification !== 'minor')) {
+    if (customs.some((c) => hasDescription(c) && c.classification !== 'major' && c.classification !== 'minor')) {
       setErr('Please choose a severity (major or minor) for each other issue. 请为每个其他问题选择严重程度。'); return;
     }
+    if (photosPreparing()) { setErr(PREPARING_MESSAGE); return; }
     setBusy(true);
     try {
-      let inspId = id;
-      if (isNew) {
-        const payload = { ...numericForm(form), issues: [] };
-        const created = await api.post('/inspections', payload);
-        inspId = created.id;
-      } else {
-        await api.patch(`/inspections/${id}`, numericForm(form));
-        for (const rid of removedIssueIds.current) await api.del(`/inspections/${id}/issues/${rid}`);
-      }
-
-      for (const rid of removedProductIds.current) await api.del(`/inspections/${inspId}/products/${rid}`);
-      for (const pid of removedPhotoIds.current) await api.del(`/inspections/${inspId}/photos/${pid}`);
-
-      for (const p of products) {
-        const hasNew = p.front.some((x) => x.blob) || p.back.some((x) => x.blob);
-        const ref = (p.product_ref || '').trim();
-        if (!p.productId && !hasNew && !ref) continue; // skip untouched empty cards
-        let productId = p.productId;
-        if (!productId) { const created = await api.post(`/inspections/${inspId}/products`, { product_ref: ref }); productId = created.id; }
-        else await api.patch(`/inspections/${inspId}/products/${productId}`, { product_ref: ref });
-        for (const ph of p.front) if (ph.blob) await api.upload(`/inspections/${inspId}/photos`, photoFormData(ph, 'product_front', productId));
-        for (const ph of p.back) if (ph.blob) await api.upload(`/inspections/${inspId}/photos`, photoFormData(ph, 'product_back', productId));
-      }
-      for (const ph of packaging) if (ph.blob) await api.upload(`/inspections/${inspId}/photos`, photoFormData(ph, 'packaging'));
-      for (const ph of measurements) if (ph.blob) await api.upload(`/inspections/${inspId}/photos`, photoFormData(ph, 'measurement'));
-
-      const desired = [];
-      for (const defectId in selected) {
-        const s = selected[defectId];
-        desired.push({ issueId: s.issueId, payload: { defect_id: defectId, pcs_found: s.pcs_found }, photos: s.photos, removedPhotoIds: s.removedPhotoIds || [] });
-      }
-      for (const c of customs) {
-        if (!c.custom_description.trim()) continue;
-        desired.push({ issueId: c.issueId, payload: { custom_description: c.custom_description, pcs_found: c.pcs_found, classification: c.classification }, photos: c.photos, removedPhotoIds: c.removedPhotoIds || [] });
-      }
-
-      for (const di of desired) {
-        let issueId = di.issueId;
-        if (!issueId) { const created = await api.post(`/inspections/${inspId}/issues`, di.payload); issueId = created.id; }
-        else await api.patch(`/inspections/${inspId}/issues/${issueId}`, di.payload);
-        for (const pid of di.removedPhotoIds) await api.del(`/inspections/${inspId}/issues/${issueId}/photos/${pid}`);
-        for (const p of di.photos) if (p.blob) await api.upload(`/inspections/${inspId}/issues/${issueId}/photos`, photoFormData(p));
-      }
-
+      const all = [...products.flatMap((p) => [...p.front, ...p.back]), ...packaging, ...measurements,
+        ...Object.values(selected).flatMap((s) => s.photos), ...customs.filter(hasDescription).flatMap((c) => c.photos)];
+      const inspId = await run(all.filter(isNewPhoto).length, saveAll);
       if (isNew) discard();
       navigate(`/inspections/${inspId}`);
     } catch (e) {
       setErr(e.message); setBusy(false);
     }
+  }
+
+  async function cancel() {
+    if (!isNew) { navigate(`/inspections/${id}`); return; }
+    const hasContent = savedId || products.length || packaging.length || measurements.length || customs.length || Object.keys(selected).length
+      || ['supplier_id', 'po_number', 'date_from', 'date_to', 'total_order_qty', 'total_inspected', 'comment'].some((k) => form[k]);
+    if (hasContent && !window.confirm(DISCARD_MESSAGE)) return;
+    if (savedId) {
+      setBusy(true);
+      try { await api.del(`/inspections/${savedId}`); }
+      catch (e) { if (e.status !== 404) { setErr(e.message); setBusy(false); return; } }
+    }
+    discard(); navigate('/inspections');
   }
 
   async function remove() {
@@ -279,7 +350,7 @@ export default function InspectionForm() {
   return (
     <div>
       <div className="report-top row between">
-        <button type="button" className="btn" onClick={() => { if (isNew) discard(); navigate(isNew ? '/inspections' : `/inspections/${id}`); }}>‹ Cancel</button>
+        <button type="button" className="btn" onClick={cancel} disabled={busy}>‹ Cancel</button>
       </div>
       <h1>{isNew ? 'New factory inspection' : 'Edit inspection'}</h1>
       {draftRestored && <div className="notice">Restored an unsaved draft.</div>}
@@ -373,6 +444,7 @@ export default function InspectionForm() {
         <button className="btn cta" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
       </div>
 
+      <SavingOverlay progress={progress} />
       <Lightbox photo={lightbox && lightbox.photo} photos={lightbox && lightbox.photos} onClose={() => setLightbox(null)} />
     </div>
   );

@@ -6,17 +6,19 @@
   "scripts": {
     "start": "node src/server.js",
     "migrate": "node-pg-migrate -j js -m src/db/migrations",
+    "test": "node --test test/photos.test.js test/api.test.js",
     "dev": "node --watch src/server.js"
   },
   "dependencies": {
+    "ali-oss": "^6.23.0",
     "bcryptjs": "^2.4.3",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
     "jsonwebtoken": "^9.0.2",
-    "multer": "^1.4.5-lts.1",
-    "node-pg-migrate": "^7.6.1",
+    "multer": "^2.5.0",
+    "node-pg-migrate": "^9.0.1",
     "pdfkit": "^0.15.2",
     "pg": "^8.12.0",
-    "sharp": "^0.33.5"
+    "sharp": "^0.35.6"
   }
 }

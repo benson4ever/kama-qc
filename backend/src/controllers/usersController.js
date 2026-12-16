@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const { pool } = require('../db/pool');
 const { httpError } = require('../middleware/error');
+const { forgetUser } = require('../middleware/auth');
 const { publicUser } = require('./authController');
 
 async function list(req, res) {
@@ -51,6 +52,7 @@ async function update(req, res) {
   vals.push(id);
   const { rows } = await pool.query(`UPDATE users SET ${sets.join(', ')} WHERE id = $${i} RETURNING *`, vals);
   if (!rows[0]) throw httpError(404, 'User not found');
+  forgetUser(id);
   res.json(publicUser(rows[0]));
 }
 

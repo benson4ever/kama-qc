@@ -3,6 +3,7 @@ const jwt = require('jsonwebtoken');
 const { pool } = require('../db/pool');
 const config = require('../config');
 const { httpError } = require('../middleware/error');
+const loginLimit = require('../middleware/loginLimit');
 const { bearerToken, PHOTO_COOKIE } = require('../middleware/auth');
 
 function publicUser(u) {
@@ -26,11 +27,14 @@ function setPhotoCookie(req, res, token) {
 async function login(req, res) {
   const { email, password } = req.body || {};
   if (!email || !password) throw httpError(400, 'Email and password are required');
+  loginLimit.check(req);
   const { rows } = await pool.query('SELECT * FROM users WHERE email = $1', [String(email).toLowerCase().trim()]);
   const user = rows[0];
   if (!user || !user.active || !bcrypt.compareSync(password, user.password_hash)) {
+    loginLimit.failed(req);
     throw httpError(401, 'Invalid email or password');
   }
+  loginLimit.succeeded(req);
   const token = jwt.sign(
     { sub: user.id, role: user.role, email: user.email },
     config.jwt.secret,
@@ -65,7 +69,7 @@ async function changePassword(req, res) {
   const { rows } = await pool.query('SELECT * FROM users WHERE id = $1', [req.user.id]);
   const user = rows[0];
   if (!user || !bcrypt.compareSync(currentPassword, user.password_hash)) {
-    throw httpError(401, 'Current password is incorrect');
+    throw httpError(400, 'Current password is incorrect. 当前密码不正确。'); // not 401: the session itself is fine
   }
   await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [bcrypt.hashSync(newPassword, 10), user.id]);
   res.json({ ok: true });

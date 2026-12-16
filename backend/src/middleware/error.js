@@ -16,6 +16,7 @@ function notFound(req, res) {
 
 // eslint-disable-next-line no-unused-vars
 function errorHandler(err, req, res, next) {
+  if (err.code === 'LIMIT_FILE_SIZE') err = httpError(413, 'Photo is too large. 照片太大。');
   const status = err.status || 500;
   if (status >= 500) console.error(err);
   const message =

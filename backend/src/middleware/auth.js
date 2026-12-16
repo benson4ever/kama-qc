@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const config = require('../config');
+const { pool } = require('../db/pool');
 const { httpError } = require('./error');
 
 // Photos are loaded by plain <img> tags, which cannot send an Authorization
@@ -23,33 +24,42 @@ function bearerToken(req) {
   return match ? match[1] : null;
 }
 
-function attachUser(req, token) {
-  const payload = jwt.verify(token, config.jwt.secret);
-  req.user = { id: payload.sub, role: payload.role, email: payload.email };
+// Current user row, remembered briefly so a page full of photos is one query.
+// Deactivating someone or changing their role takes effect within USER_TTL_MS
+// (at once on this server: usersController calls forgetUser).
+const USER_TTL_MS = 30 * 1000;
+const users = new Map(); // id -> { at, user }
+async function currentUser(id) {
+  const hit = users.get(id);
+  if (hit && Date.now() - hit.at < USER_TTL_MS) return hit.user;
+  const { rows } = await pool.query('SELECT id, role, email, active FROM users WHERE id = $1', [id]);
+  const user = rows[0] && rows[0].active ? { id: rows[0].id, role: rows[0].role, email: rows[0].email } : null;
+  users.set(id, { at: Date.now(), user });
+  return user;
+}
+const forgetUser = (id) => users.delete(id);
+
+async function authenticate(req, token) {
+  if (!token) throw httpError(401, 'Authentication required');
+  let payload;
+  try {
+    payload = jwt.verify(token, config.jwt.secret);
+  } catch (e) {
+    throw httpError(401, 'Invalid or expired session');
+  }
+  const user = await currentUser(payload.sub);
+  if (!user) throw httpError(401, 'User is no longer active');
+  req.user = { ...user };
 }
 
 // Verify the JWT and attach req.user = { id, role, email }.
 function requireAuth(req, res, next) {
-  const token = bearerToken(req);
-  if (!token) return next(httpError(401, 'Authentication required'));
-  try {
-    attachUser(req, token);
-    next();
-  } catch (e) {
-    next(httpError(401, 'Invalid or expired session'));
-  }
+  authenticate(req, bearerToken(req)).then(() => next(), next);
 }
 
 // Like requireAuth but also accepts the photo cookie (for <img> requests).
 function requirePhotoAuth(req, res, next) {
-  const token = bearerToken(req) || readCookie(req, PHOTO_COOKIE);
-  if (!token) return next(httpError(401, 'Authentication required'));
-  try {
-    attachUser(req, token);
-    next();
-  } catch (e) {
-    next(httpError(401, 'Invalid or expired session'));
-  }
+  authenticate(req, bearerToken(req) || readCookie(req, PHOTO_COOKIE)).then(() => next(), next);
 }
 
 function requireAdmin(req, res, next) {
@@ -59,4 +69,4 @@ function requireAdmin(req, res, next) {
   next();
 }
 
-module.exports = { requireAuth, requirePhotoAuth, requireAdmin, bearerToken, PHOTO_COOKIE };
+module.exports = { requireAuth, requirePhotoAuth, requireAdmin, bearerToken, forgetUser, PHOTO_COOKIE };

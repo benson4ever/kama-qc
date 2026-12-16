@@ -2,19 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useDraft } from '../hooks/useDraft';
-import PhotoUploader from '../components/PhotoUploader';
+import PhotoUploader, { photosPreparing, PREPARING_MESSAGE } from '../components/PhotoUploader';
 import ResultToggle from '../components/ResultToggle';
 import Lightbox from '../components/Lightbox';
+import SavingOverlay from '../components/SavingOverlay';
+import { useSaver, savedPhoto, isNewPhoto, markPhoto, unsavePhotos } from '../lib/useSaver';
+import { uid } from '../lib/uid';
 
 const EMPTY = { supplier_id: '', po_number: '', style_id: '', fit: '', issues_text: '', result: 'approved' };
 const DRAFT_KEY = 'draft:pp_sample';
 
-function photoFormData(photo) {
-  const fd = new FormData();
-  fd.append('photo', photo.blob, 'photo.jpg');
-  fd.append('caption', photo.caption || '');
-  return fd;
-}
+const DISCARD_MESSAGE = 'Discard this report? The text and photos you added will be deleted. 放弃此报告？已填写的内容和照片将被删除。';
 
 export default function PPSampleForm() {
   const { id } = useParams();
@@ -30,10 +28,15 @@ export default function PPSampleForm() {
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(isNew);
   const [draftRestored, setDraftRestored] = useState(false);
-  const removedIds = useRef([]);
+  const { progress, run } = useSaver();
+  const [saveKey, setSaveKey] = useState(uid);     // marks this report, so an interrupted save is never created twice
+  const [savedId, setSavedId] = useState(null);    // set once the server has the report but not yet all photos
+  const removedIds = useRef([]);                   // changed in place: the draft holds the same array
   const applied = useRef(false);
 
-  const { restored, loaded: draftLoaded, discard } = useDraft(DRAFT_KEY, { form, photos }, { enabled: isNew });
+  const { restored, loaded: draftLoaded, discard } = useDraft(
+    DRAFT_KEY, { form, photos, saveKey, savedId, removedIds: removedIds.current }, { enabled: isNew }
+  );
 
   useEffect(() => { api.get('/suppliers?active=1').then(setSuppliers).catch(() => {}); }, []);
 
@@ -43,7 +46,7 @@ export default function PPSampleForm() {
     api.get(`/pp-samples/${id}`).then((s) => {
       setForm({ supplier_id: s.supplier_id, po_number: s.po_number || '', style_id: s.style_id || '',
         fit: s.fit || '', issues_text: s.issues_text || '', result: s.result });
-      setPhotos((s.photos || []).map((p) => ({ id: p.id, file_path: p.file_path, caption: p.caption || '' })));
+      setPhotos((s.photos || []).map(savedPhoto));
       setReady(true);
     }).catch((e) => { setErr(e.message); setReady(true); });
   }, [id, isNew]);
@@ -55,34 +58,70 @@ export default function PPSampleForm() {
     if (restored && restored.form) {
       setForm(restored.form);
       setPhotos(restored.photos || []);
+      if (restored.saveKey) setSaveKey(restored.saveKey);
+      setSavedId(restored.savedId || null);
+      removedIds.current.push(...(restored.removedIds || []));
       setDraftRestored(true);
     }
   }, [isNew, draftLoaded, restored]);
 
   function set(k, v) { setForm((f) => ({ ...f, [k]: v })); }
 
+  // Create the report, or update it. A report begun by an interrupted save is
+  // continued; if someone deleted it meanwhile, start over with everything on this phone.
+  async function ensureSample(net) {
+    if (!isNew) { await net.patch(`/pp-samples/${id}`, form); return { sampleId: id, list: photos }; }
+    let sid = savedId; let key = saveKey; let list = photos;
+    for (let again = false; ; again = true) {
+      try {
+        if (!sid) {
+          const created = await net.create('/pp-samples', form, `report:${key}`);
+          sid = created.id; setSavedId(sid);
+          if (!created.replayed) return { sampleId: sid, list };
+        }
+        await net.patch(`/pp-samples/${sid}`, form);
+        return { sampleId: sid, list };
+      } catch (e) {
+        if (e.status !== 404 || again) throw e;
+        sid = null; setSavedId(null);
+        key = uid(); setSaveKey(key);
+        list = unsavePhotos(list); setPhotos(list);
+        removedIds.current.length = 0;
+      }
+    }
+  }
+
   async function save() {
     setErr('');
     if (!form.supplier_id) { setErr('Please choose a supplier.'); return; }
+    if (photosPreparing()) { setErr(PREPARING_MESSAGE); return; }
     setBusy(true);
     try {
-      let sampleId = id;
-      if (isNew) {
-        const created = await api.post('/pp-samples', form);
-        sampleId = created.id;
-      } else {
-        await api.patch(`/pp-samples/${id}`, form);
-        for (const pid of removedIds.current) await api.del(`/pp-samples/${id}/photos/${pid}`);
-      }
-      for (const p of photos) {
-        if (p.blob) await api.upload(`/pp-samples/${sampleId}/photos`, photoFormData(p));
-      }
+      const sampleId = await run(photos.filter(isNewPhoto).length, async (net) => {
+        const { sampleId: sid, list } = await ensureSample(net);
+        const url = `/pp-samples/${sid}/photos`;
+        while (removedIds.current.length) { await net.del(`${url}/${removedIds.current[0]}`); removedIds.current.shift(); }
+        await net.photos(url, list, {}, (ph, patch) => setPhotos((cur) => markPhoto(cur, ph, patch)));
+        return sid;
+      });
       if (isNew) discard();
       navigate(`/pp-samples/${sampleId}`);
     } catch (e) {
       setErr(e.message);
       setBusy(false);
     }
+  }
+
+  async function cancel() {
+    if (!isNew) { navigate(`/pp-samples/${id}`); return; }
+    const hasContent = savedId || photos.length || ['supplier_id', 'po_number', 'style_id', 'fit', 'issues_text'].some((k) => form[k]);
+    if (hasContent && !window.confirm(DISCARD_MESSAGE)) return;
+    if (savedId) {
+      setBusy(true);
+      try { await api.del(`/pp-samples/${savedId}`); }
+      catch (e) { if (e.status !== 404) { setErr(e.message); setBusy(false); return; } }
+    }
+    discard(); navigate('/pp-samples');
   }
 
   async function remove() {
@@ -104,7 +143,7 @@ export default function PPSampleForm() {
   return (
     <div>
       <div className="report-top row between">
-        <button type="button" className="btn" onClick={() => { if (isNew) discard(); navigate(isNew ? '/pp-samples' : `/pp-samples/${id}`); }}>‹ Cancel</button>
+        <button type="button" className="btn" onClick={cancel} disabled={busy}>‹ Cancel</button>
       </div>
       <h1>{isNew ? 'New PP sample' : 'Edit PP sample'}</h1>
       {draftRestored && <div className="notice">Restored an unsaved draft.</div>}
@@ -146,6 +185,7 @@ export default function PPSampleForm() {
         <button className="btn cta" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
       </div>
 
+      <SavingOverlay progress={progress} />
       <Lightbox photo={lightbox && lightbox.photo} photos={lightbox && lightbox.photos} onClose={() => setLightbox(null)} />
     </div>
   );

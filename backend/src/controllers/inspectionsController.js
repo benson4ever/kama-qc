@@ -272,6 +272,31 @@ async function deletePhoto(req, res) {
   res.json({ ok: true });
 }
 
+async function updatePhoto(req, res) {
+  await getOwned(req.params.id, req.user);
+  if (!req.body || req.body.caption === undefined) throw httpError(400, 'Nothing to update');
+  const caption = req.body.caption ? String(req.body.caption) : null;
+  const { rowCount } = await pool.query(
+    'UPDATE inspection_photos SET caption = $1 WHERE id = $2 AND inspection_id = $3',
+    [caption, req.params.photoId, req.params.id]
+  );
+  if (!rowCount) throw httpError(404, 'Photo not found');
+  res.json({ ok: true });
+}
+
+async function updateIssuePhoto(req, res) {
+  await getOwned(req.params.id, req.user);
+  if (!req.body || req.body.caption === undefined) throw httpError(400, 'Nothing to update');
+  const caption = req.body.caption ? String(req.body.caption) : null;
+  const { rowCount } = await pool.query(
+    `UPDATE inspection_issue_photos p SET caption = $1 FROM inspection_issues i
+     WHERE p.id = $2 AND i.id = p.inspection_issue_id AND i.id = $3 AND i.inspection_id = $4`,
+    [caption, req.params.photoId, req.params.issueId, req.params.id]
+  );
+  if (!rowCount) throw httpError(404, 'Photo not found');
+  res.json({ ok: true });
+}
+
 // Products within an inspection: an ID text grouping front/back photos.
 async function addProduct(req, res) {
   await getOwned(req.params.id, req.user);
@@ -336,7 +361,7 @@ async function updateIssue(req, res) {
 
 module.exports = {
   list, getOne, create, update, remove,
-  addIssue, updateIssue, removeIssue, addIssuePhoto, deleteIssuePhoto,
-  addPhoto, deletePhoto, addProduct, updateProduct, removeProduct,
+  addIssue, updateIssue, removeIssue, addIssuePhoto, updateIssuePhoto, deleteIssuePhoto,
+  addPhoto, updatePhoto, deletePhoto, addProduct, updateProduct, removeProduct,
   withDetail,
 };

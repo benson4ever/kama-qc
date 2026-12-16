@@ -1,36 +1,30 @@
-/* One-off: generate missing thumbnails for every photo already in the uploads
-   volume. Safe to re-run (skips existing thumbs). Run inside the app container:
+/* One-off: generate missing thumbnails for every photo in the database, in
+   whichever photo store is configured. Safe to re-run. Run inside the app container:
      docker exec qc_app node scripts/backfill-thumbs.js
 */
-const fs = require('fs');
-const path = require('path');
-const config = require('../src/config');
-const { ensureThumb, thumbPathFor, isThumbPath, resolvePath } = require('../src/services/photoStorage');
-
-function walk(dir, out) {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const p = path.join(dir, entry.name);
-    if (entry.isDirectory()) walk(p, out);
-    else out.push(p);
-  }
-  return out;
-}
+const { pool } = require('../src/db/pool');
+const { store } = require('../src/services/blobStore');
+const { makeThumb, thumbPathFor } = require('../src/services/photoStorage');
 
 (async () => {
-  const root = path.resolve(config.uploadsDir);
-  const files = walk(root, []).map((abs) => path.relative(root, abs).split(path.sep).join('/'));
-  let made = 0, skipped = 0, failed = 0;
-  const started = Date.now();
-  for (const rel of files) {
-    if (isThumbPath(rel) || !/\.(jpe?g|png|webp)$/i.test(rel)) continue;
-    if (fs.existsSync(resolvePath(thumbPathFor(rel)))) { skipped++; continue; }
+  const { rows } = await pool.query(
+    `SELECT file_path FROM inspection_issue_photos
+     UNION SELECT file_path FROM inspection_photos
+     UNION SELECT file_path FROM pp_sample_photos`
+  );
+  let made = 0, skipped = 0, missing = 0, failed = 0;
+  for (const { file_path: rel } of rows) {
     try {
-      await ensureThumb(rel);
+      if (await store.read(thumbPathFor(rel))) { skipped++; continue; }
+      const original = await store.read(rel);
+      if (!original) { missing++; console.error('missing original:', rel); continue; }
+      await makeThumb(rel, original);
       made++;
     } catch (e) {
       failed++;
       console.error('failed:', rel, e.message);
     }
   }
-  console.log(`thumbnails: made ${made}, already had ${skipped}, failed ${failed} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
+  console.log(`thumbnails: made ${made}, already had ${skipped}, original missing ${missing}, failed ${failed}`);
+  await pool.end();
 })();

@@ -125,4 +125,16 @@ async function deletePhoto(req, res) {
   res.json({ ok: true });
 }
 
-module.exports = { list, getOne, create, update, remove, addPhoto, deletePhoto, withDetail };
+async function updatePhoto(req, res) {
+  await getOwned(req.params.id, req.user);
+  if (!req.body || req.body.caption === undefined) throw httpError(400, 'Nothing to update');
+  const caption = req.body.caption ? String(req.body.caption) : null;
+  const { rowCount } = await pool.query(
+    'UPDATE pp_sample_photos SET caption = $1 WHERE id = $2 AND pp_sample_id = $3',
+    [caption, req.params.photoId, req.params.id]
+  );
+  if (!rowCount) throw httpError(404, 'Photo not found');
+  res.json({ ok: true });
+}
+
+module.exports = { list, getOne, create, update, remove, addPhoto, updatePhoto, deletePhoto, withDetail };

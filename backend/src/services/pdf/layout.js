@@ -41,8 +41,9 @@ function ensureSpace(doc, h) {
    file is missing or unreadable so a broken photo never kills the export. */
 async function preparePhoto(relPath) {
   try {
-    const abs = photoStorage.resolvePath(relPath);
-    return await sharp(abs)
+    const original = await photoStorage.readPhoto(relPath);
+    if (!original) return null;
+    return await sharp(original)
       .rotate() // respect EXIF orientation
       .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: 70, mozjpeg: true })
