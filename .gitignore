@@ -1,6 +1,11 @@
 # secrets
 .env
 
+# your own brands stay on your server
+brands/*
+!brands/default/
+!brands/README.md
+
 # node
 node_modules/
 npm-debug.log*

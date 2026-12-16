@@ -6,7 +6,9 @@ function Thumb({ photo, onClick }) {
   const url = usePhotoUrl(photo, 'thumb');
   return (
     <div className="photo-item">
-      <img src={url || ''} alt={photo.caption || ''} loading="lazy" decoding="async" onClick={onClick} />
+      <button type="button" className="open" onClick={onClick} aria-label={`Open photo${photo.caption ? `: ${photo.caption}` : ''}`}>
+        <img src={url || ''} alt="" loading="lazy" decoding="async" />
+      </button>
       {photo.caption ? <div className="cap-text">{photo.caption}</div> : null}
     </div>
   );

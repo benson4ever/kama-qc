@@ -1,12 +1,12 @@
 {
-  "name": "kama-qc-backend",
-  "version": "3.1.0",
+  "name": "qc-tracker-backend",
+  "version": "3.2.0",
   "private": true,
   "type": "commonjs",
   "scripts": {
     "start": "node src/server.js",
     "migrate": "node-pg-migrate -j js -m src/db/migrations",
-    "test": "node --test test/photos.test.js test/api.test.js",
+    "test": "node --test --test-concurrency=1 test/photos.test.js test/api.test.js test/connector.test.js",
     "dev": "node --watch src/server.js"
   },
   "dependencies": {

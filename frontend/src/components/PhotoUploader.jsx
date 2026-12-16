@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { compressImage } from '../lib/imageCompress';
 import { uid } from '../lib/uid';
 import { usePhotoUrl } from '../lib/usePhotoUrl';
+import Icon from './Icon';
+import Lightbox from './Lightbox';
 
 // How many photos are still being prepared anywhere in the open form; saving waits for them.
 let preparing = 0;
@@ -10,11 +12,17 @@ export const PREPARING_MESSAGE = 'Photos are still being prepared. Please wait a
 
 function Thumb({ photo, onClick }) {
   const url = usePhotoUrl(photo, 'thumb');
-  return <img src={url || ''} alt={photo.caption || ''} loading="lazy" decoding="async" onClick={onClick} />;
+  return (
+    <button type="button" className="open" onClick={onClick} aria-label={`Open photo or edit caption${photo.caption ? `: ${photo.caption}` : ''}`}>
+      <img src={url || ''} alt="" loading="lazy" decoding="async" />
+    </button>
+  );
 }
 
 // photos: array of { key?, id?, file_path?, blob?, caption }
-export default function PhotoUploader({ photos = [], onChange, onOpen }) {
+// Tapping a photo opens it full size, where its caption can be edited.
+export default function PhotoUploader({ photos = [], onChange }) {
+  const [open, setOpen] = useState(null);
   const [left, setLeft] = useState(0);
   const [failed, setFailed] = useState([]);
   // Always work from the newest list: preparing takes seconds, and captions may be typed meanwhile.
@@ -53,25 +61,26 @@ export default function PhotoUploader({ photos = [], onChange, onOpen }) {
   return (
     <>
       <div className="photo-grid">
+        <label className="add-photo">
+          <Icon name="plus" />Add
+          <input type="file" accept="image/*" multiple onChange={addFiles} aria-label="Add photos" />
+        </label>
         {photos.map((p, i) => (
           <div className="photo-item" key={p.key || p.id}>
-            <button type="button" className="rm" onClick={() => remove(i)}>×</button>
-            <Thumb photo={p} onClick={() => onOpen && onOpen(p, photos)} />
-            <input className="cap" placeholder="Caption" value={p.caption || ''} onChange={(e) => update(i, { caption: e.target.value })} />
+            <Thumb photo={p} onClick={() => setOpen(p)} />
+            <button type="button" className="rm" onClick={() => remove(i)} aria-label="Remove photo"><Icon name="close" size={16} /></button>
+            {p.caption ? <div className="cap-text">{p.caption}</div> : null}
           </div>
         ))}
-        <label className="add-photo">
-          +
-          <input type="file" accept="image/*" multiple onChange={addFiles} />
-        </label>
       </div>
-      {left > 0 && <div className="muted photo-note">Preparing {left} photo{left > 1 ? 's' : ''}… 正在处理 {left} 张照片…</div>}
+      {left > 0 && <div className="photo-note" role="status">Preparing {left} photo{left > 1 ? 's' : ''}… 正在处理 {left} 张照片…</div>}
       {failed.length > 0 && (
         <div className="error">
           {failed.length} photo{failed.length > 1 ? 's' : ''} could not be read and {failed.length > 1 ? 'were' : 'was'} not added: {failed.join(', ')}.
           {' '}有 {failed.length} 张照片无法读取，未添加。
         </div>
       )}
+      <Lightbox photo={open} photos={photos} onClose={() => setOpen(null)} onCaption={(i, caption) => update(i, { caption })} />
     </>
   );
 }

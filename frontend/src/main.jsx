@@ -5,6 +5,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { AuthProvider } from './hooks/useAuth';
 import App from './App';
 import './styles.css';
+import '@brand/brand.css';
 
 registerSW({ immediate: true });
 

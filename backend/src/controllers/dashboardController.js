@@ -1,5 +1,8 @@
 const { pool } = require('../db/pool');
-const { PO_TOKENS } = require('../db/poMatch');
+const { PO_TOKENS, SAME_PO } = require('../db/poMatch');
+
+// Older fails without a later pass are not listed: their reinspections were done but not logged.
+const OPEN_SINCE = '2026-10-01';
 
 /* All failed entries, each with the later passing entry (if any) for the same
    supplier and PO number — see db/poMatch.js for the PO/token rule. Where
@@ -24,14 +27,14 @@ async function failedEntries() {
        WHERE p.supplier_id = f.supplier_id
          AND p.id <> f.id
          AND p.result = 'pass'
-         AND cardinality(ftok.arr) > 0
-         AND ptok.arr && ftok.arr
+         AND ${SAME_PO('f', 'ftok', 'p', 'ptok')}
          AND (COALESCE(p.date_from, p.created_at::date), p.created_at)
              > (COALESCE(f.date_from, f.created_at::date), f.created_at)
        ORDER BY COALESCE(p.date_from, p.created_at::date) DESC, p.created_at DESC
        LIMIT 1
      ) p ON true
      WHERE f.result = 'fail'
+       AND (p.id IS NOT NULL OR COALESCE(f.date_from, f.created_at::date) >= '${OPEN_SINCE}')
      ORDER BY COALESCE(f.date_from, f.created_at::date) DESC, f.created_at DESC`
   );
 
@@ -51,14 +54,14 @@ async function failedEntries() {
        WHERE p.supplier_id = f.supplier_id
          AND p.id <> f.id
          AND p.result = 'approved'
-         AND cardinality(ftok.arr) > 0
-         AND ptok.arr && ftok.arr
+         AND ${SAME_PO('f', 'ftok', 'p', 'ptok')}
          AND (f.style_id IS NULL OR p.style_id IS NULL OR lower(btrim(p.style_id)) = lower(btrim(f.style_id)))
          AND p.created_at > f.created_at
        ORDER BY p.created_at DESC
        LIMIT 1
      ) p ON true
      WHERE f.result = 'not_approved'
+       AND (p.id IS NOT NULL OR f.created_at >= '${OPEN_SINCE}')
      ORDER BY f.created_at DESC`
   );
 
@@ -113,4 +116,4 @@ async function summary(req, res) {
   });
 }
 
-module.exports = { summary };
+module.exports = { summary, failedEntries };

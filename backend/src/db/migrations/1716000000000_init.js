@@ -1,4 +1,4 @@
-/* Initial schema for Kama QC v3. Forward-only, additive. */
+/* Initial schema for QC Tracker v3. Forward-only, additive. */
 exports.shorthands = undefined;
 
 exports.up = (pgm) => {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Weekly Kama QC backup: database + uploaded photos + app code/config.
+# Weekly QC Tracker backup: database + uploaded photos + app code/config.
 # Run by cron. A Mac job copies each finished set to Google Drive.
 # A set is complete only once its sha256_<TS>.txt exists.
 # .env is deliberately excluded: it holds plaintext passwords.

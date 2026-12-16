@@ -7,6 +7,7 @@ const inspections = require('../controllers/inspectionsController');
 const ppSamples = require('../controllers/ppSamplesController');
 const inspectionReport = require('../services/pdf/inspectionReport');
 const ppSampleReport = require('../services/pdf/ppSampleReport');
+const { filePrefix } = require('../brand');
 
 const safeName = (s) => String(s || 'report').replace(/[^\w.-]+/g, '_').slice(0, 60);
 const isoDate = (d) => (d ? new Date(d).toISOString().slice(0, 10) : 'undated');
@@ -18,7 +19,7 @@ router.get('/inspections/:id/pdf', asyncHandler(async (req, res) => {
   if (!insp) throw httpError(404, 'Inspection not found');
   const date = isoDate(insp.date_from || insp.created_at);
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="KamaQC_Inspection_${safeName(insp.po_number)}_${date}.pdf"`);
+  res.setHeader('Content-Disposition', `attachment; filename="${filePrefix}_Inspection_${safeName(insp.po_number)}_${date}.pdf"`);
   await inspectionReport.render(insp, res);
 }));
 
@@ -27,7 +28,7 @@ router.get('/pp-samples/:id/pdf', asyncHandler(async (req, res) => {
   if (!sample) throw httpError(404, 'PP sample not found');
   const date = isoDate(sample.created_at);
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="KamaQC_PPSample_${safeName(sample.style_id || sample.po_number)}_${date}.pdf"`);
+  res.setHeader('Content-Disposition', `attachment; filename="${filePrefix}_PPSample_${safeName(sample.style_id || sample.po_number)}_${date}.pdf"`);
   await ppSampleReport.render(sample, res);
 }));
 

@@ -1,0 +1,7 @@
+/* Accent colour of the app. All four are needed for another colour; these are the defaults. */
+:root {
+  --accent: #0F62FE;
+  --accent-hover: #0050E6;
+  --accent-active: #002D9C;
+  --accent-on-dark: #4589FF;
+}

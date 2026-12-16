@@ -1,5 +1,6 @@
-import { NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import Logo from './Logo';
 
 function initials(u) {
   const n = (u && (u.name || u.email)) || '';
@@ -61,11 +62,10 @@ function Tabs() {
 
 export default function NavBar() {
   const { user } = useAuth();
-  const navigate = useNavigate();
   return (
     <>
       <nav className="nav">
-        <div className="logo" onClick={() => navigate('/')}><span className="logo-mark">K</span>Kama QC</div>
+        <Link to="/" className="logo"><Logo /></Link>
         <div className="nav-links"><Tabs /></div>
         <NavLink to="/account" className="user">
           <span className="uname">{user ? (user.name || user.email) : ''}</span>

@@ -1,172 +1,151 @@
-# Kama QC v3
+# QC Tracker
 
-Mobile-first QC inspection app for apparel factories. React PWA + Node/Express + PostgreSQL,
-all in Docker, served behind Nginx Proxy Manager at `app.your-domain.example`.
+**Version 3.2.0** · Quality control for garment factories, made for the phone on the factory floor.
 
-- **PP samples** and **factory inspections** with photos and a bilingual (EN/中文) defect catalogue.
-- Installable PWA with **offline-resilient autosave** (drafts survive tab-discard / dropped connection).
-- All users see all entries; you edit/delete your own; admins edit/delete anything and manage
-  users, suppliers and the defect catalogue.
+Inspectors record inspections and PP samples with photos, in English and Chinese. The office sees
+defect rates per month, factory and defect, and what still has to be reinspected.
 
-## Screenshots
+React PWA, Node/Express and PostgreSQL in Docker. Design: [IBM Carbon](https://carbondesignsystem.com).
 
-> Generated placeholder data — no real supplier, product, or customer information.
+![Dashboard](docs/screenshots/desktop-dashboard.png)
 
-**Dashboard** — defect rate trends, top defects, supplier breakdown, latest activity
+> All screenshots show invented factories, orders, people and drawn pictures.
 
-![Dashboard](docs/screenshots/dashboard.png)
+## On the phone
 
-**Inspection list** — filterable by factory, type, and PO number
+| Dashboard | Inspections | Defects found | Result |
+|---|---|---|---|
+| ![Dashboard on a phone](docs/screenshots/mobile-dashboard.png) | ![List of inspections on a phone](docs/screenshots/mobile-inspections.png) | ![Recording defects with pieces and photos](docs/screenshots/mobile-defects.png) | ![Totals and the choice between pass and fail](docs/screenshots/mobile-result.png) |
 
-![Inspection list](docs/screenshots/inspection-list.png)
+## On the computer
 
-**Inspection detail** — product photos, packaging photos, logged defects, PDF export
+**Inspections**: search, quick filters and factory filter
 
-![Inspection detail](docs/screenshots/inspection-detail.png)
+![List of inspections](docs/screenshots/desktop-inspections.png)
 
-## Features
+**A report**: figures, defects with photos, products, measurements and packaging, PDF export
 
-- Inline and final inspections with pass/fail results, AQL-style major/minor defect tracking
-- Pre-production (PP) sample approvals
-- Per-product reference photos (front/back), packaging photos, measurement chart photos
-- PDF export for inspections and PP samples, with bundled CJK font support
-- Dashboard: defect-rate trends, top defects, supplier comparison, open-fail tracking
-- PO matching helper, data exports
+![Inspection report](docs/screenshots/desktop-report.png)
 
----
+## What it does
 
-## ⚠️ Data safety (read first)
+- **Inspections**, inline (during production) and final (before shipping): pieces found per defect,
+  major or minor, photos with captions, measurement charts, packaging, pass or fail.
+- **PP samples**: pre-production samples, approved or not approved, with photos.
+- **Bilingual defect list** (English/中文), managed by admins. Other issues can be described freely.
+- **Dashboard**: defect rates for the last 3 months. Inline and final are never added together,
+  because they often cover the same pieces.
+- **Waiting for reinspection**: failed reports stay on top until the same factory and PO passes.
+- **Safe on a bad connection**: every form is kept on the phone while you type. Saving tries again by
+  itself and never creates a report twice.
+- **Sharp photos**: up to 3500 px, so labels and stitching stay readable.
+- **PDF reports**, including Chinese text.
+- **Claude connector** (optional): lets Claude read the reports and answer questions about them. It
+  can never change anything. See [docs/connector.md](docs/connector.md).
 
-The single most important rule: **upgrades must never destroy data.**
+Everyone sees all reports. Staff edit and delete their own; admins edit everything and manage users,
+factories and defects. There is no public sign-up. The app installs on the home screen from the
+browser menu.
 
-- Postgres data lives in the named volume **`qc_pgdata`**; uploaded photos in **`qc_uploads`**.
-  These are independent of the container lifecycle.
-- **Never run `docker compose down -v`** — the `-v` deletes the volumes. Use `docker compose down` only.
-- Schema changes are **forward-only, additive migrations** (`backend/src/db/migrations/`) applied
-  automatically on backend startup. They never drop or truncate on deploy.
-- Seeds are **idempotent** (`INSERT ... ON CONFLICT DO NOTHING`). Re-running on every boot never
-  overwrites a user, resets a password, or duplicates rows.
-- Secrets live in **`.env`** (git-ignored). See `.env.example`.
+## Your own brand
 
----
+The app is neutral. Name, logo and accent colour come from a small folder that you make on your own
+server, and Git ignores it: [brands/README.md](brands/README.md). You can run several brands from the
+same code, each with its own database, photo storage and address.
 
-## Quick start (first deploy)
+## Install on a server
+
+You need a server with Docker and a domain name that points to it. With
+[Caddy](https://caddyserver.com), HTTPS is automatic. Photos can stay on the server or go to
+Alibaba Cloud OSS.
 
 ```bash
-# 1. external network used by Nginx Proxy Manager (already created if you see it in `docker network ls`)
-docker network create web   # ignore "already exists"
+git clone https://github.com/benson4ever/kama-qc.git ~/qc/src
+cd ~/qc
+cp src/deploy/caddy/* .
+cp src/.env.example .env && chmod 600 .env
+```
 
-# 2. configure secrets
-cp .env.example .env
-#   set DB_PASSWORD, JWT_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD (and optional NEXTCLOUD_*)
-#   generate strong values, e.g.:  openssl rand -hex 32
+1. In `.env`, fill in `DB_PASSWORD`, `JWT_SECRET`, `ADMIN_EMAIL` and `ADMIN_PASSWORD`. Make strong
+   values with `openssl rand -hex 32`.
+2. In `Caddyfile`, replace `qc.example.com` with your domain name.
+3. Build and start:
 
-# 3. start (pulls the published image — see "Image & deploys" below)
+```bash
+docker build -t qc-app:local -f src/backend/Dockerfile src
 docker compose up -d
-
-# 4. watch it migrate + seed
-docker compose logs -f app
+docker compose logs -f qc_app
 ```
 
-The backend runs migrations and idempotent seeds on boot, then listens on port `3000`
-(not published to the host — Nginx Proxy Manager reaches it over the `web` network).
+The database is set up on the first start. Sign in with the admin login from `.env` and change the
+password under your name. Later changes to `ADMIN_PASSWORD` have no effect once the user exists.
 
-### Initial admin
+With your own brand, add `--build-arg BRAND=mycompany` to every build, also when you update.
 
-On first boot an admin user is seeded **only if it does not already exist**, from:
+Photo storage in OSS, nightly backups and the older setup with Nginx Proxy Manager are described in
+[deploy/README.md](deploy/README.md).
 
-- `ADMIN_EMAIL` (default `admin@example.com`)
-- `ADMIN_PASSWORD` (set in `.env` — the install generated one for you)
+## Update
 
-Log in, then change it under **User → Change password**. The seed never resets an
-existing user's password, so changing `ADMIN_PASSWORD` later has no effect once the user exists.
-
----
-
-## Image & deploys
-
-The published image is `ghcr.io/benson4ever/kama-qc-app:latest`, built and pushed automatically
-by GitHub Actions on every push to `master`. The server no longer builds from source — it pulls:
+Back up the database first, then:
 
 ```bash
-git pull
-docker compose pull app
-docker compose up -d app
+cd ~/qc/src && git pull && cd ..
+docker build -t qc-app:local -f src/backend/Dockerfile src
+docker compose up -d qc_app
 ```
 
-Migrations apply additively on boot; **data volumes are untouched.**
+Database changes run by themselves at the start and only add to what is there. To be able to go back
+quickly, build each version under its own tag and change the tag in `docker-compose.yml`.
 
----
+Every push to `master` also builds `ghcr.io/benson4ever/kama-qc-app:latest` with the neutral brand.
 
-## Backups (mandatory)
+## Keep the data safe
 
-`backup/backup.sh` dumps the database (`pg_dump`) **and** archives the `qc_uploads` volume,
-timestamped, then pushes both **off this server** via WebDAV (Nextcloud). If no remote target is
-configured it logs a loud warning that backups are local-only.
+- **Never run `docker compose down -v`.** The `-v` deletes the database and any photos on the server.
+- The database is in the volume `pgdata`. Photos are in OSS, or in the volume `uploads`.
+- Run `backup-db.sh` every night and try a restore now and then. It backs up the database only:
+  without OSS, back up the photos as well.
+- Passwords and keys belong only in `.env` on the server, never in this repository.
 
-Configure the remote target in `.env`:
+## Development
 
-```
-BACKUP_WEBDAV_URL=https://your-nextcloud.example.com
-BACKUP_WEBDAV_USER=backup-user
-BACKUP_WEBDAV_PASSWORD=app-password
-```
-
-(It falls back to `NEXTCLOUD_*` if those are set.)
-
-### Nightly cron (host)
+Node 24 and a PostgreSQL 16 database are needed. Put the settings from `.env.example` in
+`backend/.env`, with `DB_HOST` and `DB_PORT` for your database.
 
 ```bash
-( crontab -l 2>/dev/null; echo "30 2 * * * ~/kama-qc/backup/backup.sh >> ~/kama-qc/backup/backup.log 2>&1" ) | crontab -
+cd backend && npm ci && npm run dev      # API on port 3000
+cd frontend && npm ci && npm run dev     # app with live reload, uses the API on port 3000
 ```
 
-Local copies are rotated, keeping ~14 days (`RETENTION_DAYS`).
-
-### Restore
+Tests write to the database, so use an empty or copied one, never the real one. It must be called
+`qctest`, with user and password `qctest`:
 
 ```bash
-# database (app can stay up; or stop it first to avoid writes)
-gunzip -c backup/db_YYYYMMDD_HHMMSS.sql.gz | docker exec -i qc_postgres psql -U "$DB_USER" -d "$DB_NAME"
-
-# photos (restores into the qc_uploads volume)
-docker run --rm -v kama-qc_qc_uploads:/data -v "$PWD/backup:/backup" alpine \
-  sh -c "cd /data && tar xzf /backup/uploads_YYYYMMDD_HHMMSS.tar.gz"
+cd backend && TEST_DB_PORT=55432 npm test
 ```
 
----
-
-## Deployment, network & proxy
-
-### DNS
-Point an `A` record for `app.your-domain.example` at the VPS IP `YOUR_SERVER_IP`.
-
-### Nginx Proxy Manager (separate stack on the `web` network, ports 80/443/81)
-1. Open `http://YOUR_SERVER_IP:81`, log in, **change the default admin credentials immediately**.
-2. Add a Proxy Host: domain `app.your-domain.example`, forward to host **`qc_app`** port **`3000`**
-   (scheme http). Enable **Websockets Support** and **Block Common Exploits**.
-3. SSL tab: request a Let's Encrypt cert, enable **Force SSL** and **HTTP/2**.
-
-### Firewall
-```bash
-sudo ufw allow 80
-sudo ufw allow 443
-sudo ufw allow 81     # NPM admin UI — consider restricting to your IP later
-```
-
----
-
-## Project layout
+Without `TEST_DB_PORT` the tests that need a database are skipped. The connector tests also need
+`TEST_CONNECTOR_PW`, see the top of `backend/test/connector.test.js`.
 
 ```
-backend/   Express API (/api), serves the built SPA, migrations + idempotent seeds
-frontend/  React + Vite PWA (mobile-first), IndexedDB draft autosave
-backup/    backup.sh (pg_dump + uploads archive, off-server push)
-docs/      screenshots used in this README
-.github/   Actions workflow: build + publish the Docker image to GHCR
-docker-compose.yml   postgres (qc_pgdata) + app (qc_uploads), app joins the `web` network
+backend/    API, PDF reports, database migrations, Claude connector (src/connector)
+frontend/   React app
+brands/     name, logo and colours
+deploy/     server files: Caddy, Docker Compose, backups
+docs/       connector guide and screenshots
+.github/    builds the Docker image
 ```
 
-### Optional Nextcloud photo sync
-If `NEXTCLOUD_URL` / `NEXTCLOUD_USER` / `NEXTCLOUD_PASSWORD` are set, each uploaded photo is also
-mirrored via WebDAV into `QC-Reports/YYYY-MM/{Factory}/`. Blank = disabled (default); the app works
-fully on local storage alone.
+## Versions
+
+Numbers follow [Semantic Versioning](https://semver.org): fixes raise the last number, new features the
+middle one, and changes that need work on the server the first one.
+
+**3.2.0** (December 2026)
+- Neutral app: name, logo and colour are set in a brand folder on your own server
+- New design on all screens, based on IBM Carbon
+- The result is no longer preselected: inspectors choose pass or fail themselves
+- Claude connector, read-only
+- Photos in Alibaba Cloud OSS, sharper photos, safer saving on a bad connection
+- A weak signal when opening the app no longer signs you out

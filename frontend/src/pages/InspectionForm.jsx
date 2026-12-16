@@ -5,16 +5,20 @@ import { useDraft } from '../hooks/useDraft';
 import DefectChecklist from '../components/DefectChecklist';
 import PhotoUploader, { photosPreparing, PREPARING_MESSAGE } from '../components/PhotoUploader';
 import ResultToggle from '../components/ResultToggle';
-import Lightbox from '../components/Lightbox';
+import SectionTabs, { goToSection } from '../components/SectionTabs';
+import SaveBar from '../components/SaveBar';
+import Icon from '../components/Icon';
 import SavingOverlay from '../components/SavingOverlay';
 import { useSaver, savedPhoto, isNewPhoto, markPhoto, unsavePhotos } from '../lib/useSaver';
 import { uid } from '../lib/uid';
+import { fmtN, resultLabel } from '../lib/format';
 
 const EMPTY = {
   supplier_id: '', po_number: '', date_from: '', date_to: '',
-  type: 'final', total_order_qty: '', total_inspected: '', comment: '', result: 'pass',
+  type: 'final', total_order_qty: '', total_inspected: '', comment: '', result: '', // chosen by the inspector, never preset
 };
 const DRAFT_KEY = 'draft:inspection';
+const SECTIONS = [['details', 'Details'], ['products', 'Products'], ['defects', 'Defects'], ['photos', 'Photos'], ['result', 'Result']];
 
 const DISCARD_MESSAGE = 'Discard this report? The text and photos you added will be deleted. 放弃此报告？已填写的内容和照片将被删除。';
 
@@ -47,8 +51,6 @@ export default function InspectionForm() {
   const [products, setProducts] = useState([]);    // { key, productId?, product_ref, front: [photos], back: [photos] }
   const [packaging, setPackaging] = useState([]);
   const [measurements, setMeasurements] = useState([]);
-  const [lightbox, setLightbox] = useState(null); // { photo, photos }
-  const openLightbox = (photo, photos) => setLightbox({ photo, photos });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(isNew);
@@ -90,7 +92,10 @@ export default function InspectionForm() {
       const sel = {}; const cust = [];
       for (const it of insp.issues) {
         const photos = (it.photos || []).map(savedPhoto);
-        if (it.defect_id) sel[it.defect_id] = { issueId: it.id, pcs_found: String(it.pcs_found), photos, removedPhotoIds: [] };
+        if (it.defect_id) sel[it.defect_id] = {
+          issueId: it.id, pcs_found: String(it.pcs_found), photos, removedPhotoIds: [],
+          info: { name_en: it.defect_name_en, name_zh: it.defect_name_zh, classification: it.defect_classification },
+        };
         else cust.push({ key: uid(), issueId: it.id, custom_description: it.custom_description || '', pcs_found: String(it.pcs_found), classification: it.defect_classification || '', photos, removedPhotoIds: [] });
       }
       const prods = (insp.products || []).map((p) => ({ key: uid(), productId: p.id, product_ref: p.product_ref || '', front: [], back: [] }));
@@ -146,7 +151,7 @@ export default function InspectionForm() {
       if (cur.issueId) removedIssueIds.current.push(cur.issueId);
       const next = { ...selected }; delete next[d.id]; setSelected(next);
     } else {
-      setSelected({ ...selected, [d.id]: { key: uid(), pcs_found: '', photos: [], removedPhotoIds: [] } });
+      setSelected({ ...selected, [d.id]: { key: uid(), pcs_found: '1', photos: [], removedPhotoIds: [] } });
     }
   }
   const changePcs = (defectId, val) => setSelected((p) => ({ ...p, [defectId]: { ...p[defectId], pcs_found: val } }));
@@ -179,7 +184,11 @@ export default function InspectionForm() {
     setProducts((prev) => prev.filter((x) => x.key !== key));
   }
 
-  const addCustom = () => setCustoms((p) => [...p, { key: uid(), custom_description: '', pcs_found: '', classification: '', photos: [], removedPhotoIds: [] }]);
+  function addCustom() {
+    const key = uid();
+    setCustoms((p) => [...p, { key, custom_description: '', pcs_found: '1', classification: '', photos: [], removedPhotoIds: [] }]);
+    return key;
+  }
   const changeCustom = (key, patch) => setCustoms((prev) => prev.map((c) => {
     if (c.key !== key) return c;
     const removedPhotoIds = patch.photos ? trackRemoved(c, patch.photos) : c.removedPhotoIds;
@@ -187,16 +196,10 @@ export default function InspectionForm() {
   }));
   function removeCustom(key) {
     const c = customs.find((x) => x.key === key);
+    if (c && (hasDescription(c) || c.photos.length) && !window.confirm('Remove this issue and its photos? 删除此问题及其照片？')) return;
     if (c && c.issueId) removedIssueIds.current.push(c.issueId);
     setCustoms((prev) => prev.filter((x) => x.key !== key));
   }
-
-  const withIssues = useMemo(() => {
-    let sum = 0;
-    for (const k in selected) sum += parseInt(selected[k].pcs_found, 10) || 0;
-    for (const c of customs) sum += parseInt(c.pcs_found, 10) || 0;
-    return sum;
-  }, [selected, customs]);
 
   const defectPcs = useMemo(() => {
     const byId = {};
@@ -204,18 +207,19 @@ export default function InspectionForm() {
     let major = 0; let minor = 0; let other = 0;
     for (const k in selected) {
       const n = parseInt(selected[k].pcs_found, 10) || 0;
-      const cls = byId[k] && byId[k].classification;
+      const cls = (byId[k] || selected[k].info || {}).classification;
       if (cls === 'major') major += n; else if (cls === 'minor') minor += n; else other += n;
     }
     for (const c of customs) {
       const n = parseInt(c.pcs_found, 10) || 0;
       if (c.classification === 'major') major += n; else if (c.classification === 'minor') minor += n; else other += n;
     }
-    return { major, minor, total: major + minor + other };
+    return { major, minor, other, total: major + minor + other };
   }, [selected, customs, defects]);
   const orderQty = parseInt(form.total_order_qty, 10) || 0;
   const inspectedQty = parseInt(form.total_inspected, 10) || 0;
-  const pct = (n) => `${((n / inspectedQty) * 100).toFixed(2)}%`;
+  const pct = (n) => (inspectedQty ? `${((n / inspectedQty) * 100).toFixed(2)}%` : '—');
+  const defectCount = Object.keys(selected).length + customs.length;
 
   const hasDescription = (c) => !!c.custom_description.trim();
 
@@ -308,10 +312,14 @@ export default function InspectionForm() {
 
   async function save() {
     setErr('');
-    if (!form.supplier_id) { setErr('Please choose a supplier.'); return; }
-    if (customs.some((c) => hasDescription(c) && c.classification !== 'major' && c.classification !== 'minor')) {
-      setErr('Please choose a severity (major or minor) for each other issue. 请为每个其他问题选择严重程度。'); return;
+    if (!form.supplier_id) { setErr('Please choose a supplier. 请选择供应商。'); goToSection('details'); return; }
+    if (!customs.every(hasDescription)) { // would not be saved
+      setErr('Please describe each other issue, or remove it. 请填写每个其他问题的描述，或将其删除。'); goToSection('defects'); return;
     }
+    if (customs.some((c) => c.classification !== 'major' && c.classification !== 'minor')) {
+      setErr('Please choose a severity (major or minor) for each other issue. 请为每个其他问题选择严重程度。'); goToSection('defects'); return;
+    }
+    if (!form.result) { setErr('Please choose Pass or Fail. 请选择合格或不合格。'); goToSection('result'); return; }
     if (photosPreparing()) { setErr(PREPARING_MESSAGE); return; }
     setBusy(true);
     try {
@@ -348,104 +356,108 @@ export default function InspectionForm() {
   if (!ready) return <p className="muted">Loading…</p>;
 
   return (
-    <div>
-      <div className="report-top row between">
-        <button type="button" className="btn" onClick={cancel} disabled={busy}>‹ Cancel</button>
+    <div className="form-page">
+      <div className="row between">
+        <button type="button" className="btn ghost flush-left" onClick={cancel} disabled={busy}><Icon name="back" size={18} />Cancel</button>
+        {!isNew && <button type="button" className="btn ghost danger" onClick={remove} disabled={busy}>Delete</button>}
       </div>
-      <h1>{isNew ? 'New factory inspection' : 'Edit inspection'}</h1>
-      {draftRestored && <div className="notice">Restored an unsaved draft.</div>}
-      {err && <div className="error">{err}</div>}
+      <h1 style={{ margin: '4px 0 16px' }}>{isNew ? 'New factory inspection' : 'Edit inspection'}</h1>
+      <SectionTabs sections={SECTIONS} />
+      {draftRestored && <div className="notice">Restored an unsaved draft. 已恢复未保存的草稿。</div>}
 
-      <h2>Details</h2>
-      <div className="fset">
+      <section className="tile section" id="details">
+        <h2>Details</h2>
         <label className="field"><span>Supplier</span>
           <select value={form.supplier_id} onChange={(e) => set('supplier_id', e.target.value)}>
             <option value="">Select supplier…</option>
             {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}{s.name_zh ? ` (${s.name_zh})` : ''}</option>)}
           </select>
         </label>
-        <label className="field"><span>PO number</span>
-          <input value={form.po_number} onChange={(e) => set('po_number', e.target.value)} />
-        </label>
-        <div className="row" style={{ gap: '.75rem' }}>
-          <label className="field grow"><span>From</span><input type="date" value={form.date_from} onChange={(e) => set('date_from', e.target.value)} /></label>
-          <label className="field grow"><span>To</span><input type="date" value={form.date_to} onChange={(e) => set('date_to', e.target.value)} /></label>
-        </div>
-        <label className="field"><span>Inspection type</span></label>
-        <ResultToggle value={form.type} onChange={(v) => set('type', v)}
-          options={[{ value: 'inline', label: 'Inline', color: 'blue' }, { value: 'final', label: 'Final', color: 'blue' }]} />
-        <div className="row" style={{ gap: '.75rem', marginTop: '.9rem' }}>
-          <label className="field grow"><span>Total order qty</span><input type="number" inputMode="numeric" value={form.total_order_qty} onChange={(e) => set('total_order_qty', e.target.value)} /></label>
-          <label className="field grow"><span>Total pcs inspected</span><input type="number" inputMode="numeric" value={form.total_inspected} onChange={(e) => set('total_inspected', e.target.value)} /></label>
-        </div>
-        <label className="field" style={{ marginTop: '0.5rem', marginBottom: 0 }}><span>Comment</span>
-          <textarea value={form.comment || ''} onChange={(e) => set('comment', e.target.value)} placeholder="Notes on this inspection — observations, why it passed or failed, follow-up, etc." />
-        </label>
-      </div>
-
-      <h2>Products</h2>
-      <p className="muted" style={{ margin: '0 0 0.5rem 0.25rem', fontSize: '0.85rem' }}>Reference photos of each product inspected (not defects). Add one entry per product.</p>
-      {products.map((p, idx) => (
-        <div className="card" key={p.key}>
-          <div className="row between" style={{ alignItems: 'center' }}>
-            <strong>Product {idx + 1}</strong>
-            <button type="button" className="btn danger" onClick={() => removeProductCard(p.key)}>Remove</button>
-          </div>
-          <label className="field"><span>Product ID</span>
-            <input value={p.product_ref} onChange={(e) => changeProduct(p.key, { product_ref: e.target.value })} placeholder="Style no. / SKU / item ref" />
+        <div className="cols">
+          <label className="field"><span>PO number</span>
+            <input value={form.po_number} onChange={(e) => set('po_number', e.target.value)} />
           </label>
-          <label className="field"><span>Front</span></label>
-          <PhotoUploader photos={p.front} onChange={(next) => changeProduct(p.key, { front: next })} onOpen={openLightbox} />
-          <label className="field"><span>Back</span></label>
-          <PhotoUploader photos={p.back} onChange={(next) => changeProduct(p.key, { back: next })} onOpen={openLightbox} />
+          <div className="field"><span>Inspection type</span>
+            <ResultToggle label="Inspection type" value={form.type} onChange={(v) => set('type', v)}
+              options={[{ value: 'inline', label: 'Inline' }, { value: 'final', label: 'Final' }]} />
+          </div>
+          <div className="cols half">
+            <label className="field"><span>From</span><input type="date" value={form.date_from} onChange={(e) => set('date_from', e.target.value)} /></label>
+            <label className="field"><span>To</span><input type="date" value={form.date_to} onChange={(e) => set('date_to', e.target.value)} /></label>
+          </div>
+          <div className="cols half">
+            <label className="field"><span>Order quantity</span><input type="number" inputMode="numeric" value={form.total_order_qty} onChange={(e) => set('total_order_qty', e.target.value)} /></label>
+            <label className="field"><span>Pieces inspected</span><input type="number" inputMode="numeric" value={form.total_inspected} onChange={(e) => set('total_inspected', e.target.value)} /></label>
+          </div>
         </div>
-      ))}
-      <button type="button" className="btn" onClick={addProduct}>+ Add product</button>
+        <label className="field last"><span>Comment (optional)</span>
+          <textarea value={form.comment || ''} onChange={(e) => set('comment', e.target.value)} placeholder="Observations, why it passed or failed, follow-up" />
+        </label>
+      </section>
 
-      <h2>Defects</h2>
-      <DefectChecklist
-        defects={defects} selected={selected}
-        onToggle={toggleDefect} onChangePcs={changePcs} onPhotos={changePhotos}
-        customs={customs} onAddCustom={addCustom} onChangeCustom={changeCustom} onRemoveCustom={removeCustom}
-        onOpenPhoto={openLightbox}
-      />
+      <section className="tile section" id="products">
+        <h2 style={{ marginBottom: 0 }}>Products</h2>
+        <p className="help">One entry per product, with front and back photos. Tap a photo to add a caption.</p>
+        {products.map((p, idx) => (
+          <div className="product" key={p.key}>
+            <div className="row between">
+              <strong>Product {idx + 1}</strong>
+              <button type="button" className="btn ghost danger small" onClick={() => removeProductCard(p.key)}>Remove</button>
+            </div>
+            <label className="field"><span>Product ID</span>
+              <input value={p.product_ref} onChange={(e) => changeProduct(p.key, { product_ref: e.target.value })} placeholder="Style no. / SKU / item ref" />
+            </label>
+            <div className="cols">
+              <div className="field"><span>Front</span><PhotoUploader photos={p.front} onChange={(next) => changeProduct(p.key, { front: next })} /></div>
+              <div className="field"><span>Back</span><PhotoUploader photos={p.back} onChange={(next) => changeProduct(p.key, { back: next })} /></div>
+            </div>
+          </div>
+        ))}
+        <button type="button" className="btn" onClick={addProduct}>Add product<Icon name="plus" /></button>
+      </section>
 
-      <h2>Measurements</h2>
-      <div className="fset">
-        <p className="muted" style={{ margin: '0 0 0.25rem', fontSize: '0.85rem' }}>Photos of measurement charts.</p>
-        <PhotoUploader photos={measurements} onChange={changeMeasurements} onOpen={openLightbox} />
-      </div>
+      <section className="tile section" id="defects">
+        <h2 style={{ marginBottom: 0 }}>Defects</h2>
+        <p className="help">Tick what you found. Ticked defects move to the top.</p>
+        <DefectChecklist
+          defects={defects} selected={selected}
+          onToggle={toggleDefect} onChangePcs={changePcs} onPhotos={changePhotos}
+          customs={customs} onAddCustom={addCustom} onChangeCustom={changeCustom} onRemoveCustom={removeCustom}
+        />
+      </section>
 
-      <h2>Packaging photos</h2>
-      <div className="fset">
-        <p className="muted" style={{ margin: '0 0 0.25rem', fontSize: '0.85rem' }}>Photos of packing, cartons, polybags, labels etc.</p>
-        <PhotoUploader photos={packaging} onChange={changePackaging} onOpen={openLightbox} />
-      </div>
+      <section className="tile section" id="photos">
+        <h2>Photos</h2>
+        <div className="cols">
+          <div className="field"><span>Measurement charts</span><PhotoUploader photos={measurements} onChange={changeMeasurements} /></div>
+          <div className="field last"><span>Packing, cartons, polybags and labels</span><PhotoUploader photos={packaging} onChange={changePackaging} /></div>
+        </div>
+      </section>
 
-      <h2>Result</h2>
-      <div className="summary-strip">
-        <div className="metric"><div className="n">{form.total_order_qty || '—'}</div><div className="l">Order qty</div></div>
-        <div className="metric"><div className="n">{form.total_inspected || '—'}</div><div className="l">Inspected</div></div>
-        <div className="metric"><div className="n">{withIssues}</div><div className="l">With issues</div></div>
-      </div>
-      {inspectedQty > 0 && (
-        <p className="muted" style={{ margin: '.4rem 0 0 .25rem', fontSize: '.85rem' }}>
-          Defect % of inspected: major {pct(defectPcs.major)} · minor {pct(defectPcs.minor)} · total {pct(defectPcs.total)}
-          {orderQty > 0 ? ` · ${((inspectedQty / orderQty) * 100).toFixed(1)}% of order inspected` : ''}
+      <section className="tile section" id="result">
+        <h2>Result</h2>
+        <table className="data">
+          <thead><tr><th>Defects</th><th className="n">Pieces</th><th className="n">Of inspected</th></tr></thead>
+          <tbody>
+            <tr><td>Major</td><td className="n">{defectPcs.major}</td><td className="n">{pct(defectPcs.major)}</td></tr>
+            <tr><td>Minor</td><td className="n">{defectPcs.minor}</td><td className="n">{pct(defectPcs.minor)}</td></tr>
+            {defectPcs.other > 0 && <tr><td>No severity yet</td><td className="n">{defectPcs.other}</td><td className="n">{pct(defectPcs.other)}</td></tr>}
+            <tr><td><strong>Total</strong></td><td className="n"><strong>{defectPcs.total}</strong></td><td className="n"><strong>{pct(defectPcs.total)}</strong></td></tr>
+          </tbody>
+        </table>
+        <p className="help" style={{ marginTop: 8 }}>
+          {inspectedQty ? `${fmtN(inspectedQty)}${orderQty ? ` of ${fmtN(orderQty)}` : ''} pcs inspected${orderQty ? ` (${((inspectedQty / orderQty) * 100).toFixed(1)}% of the order)` : ''}` : 'Fill in the pieces inspected to see percentages.'}
         </p>
-      )}
-      <div style={{ marginTop: '0.6rem' }}>
-        <ResultToggle value={form.result} onChange={(v) => set('result', v)}
+        <ResultToggle label="Result" value={form.result} onChange={(v) => { set('result', v); setErr(''); }}
           options={[{ value: 'pass', label: 'Pass', color: 'green' }, { value: 'fail', label: 'Fail', color: form.type === 'inline' ? 'yellow' : 'red' }]} />
-      </div>
+      </section>
 
-      <div className="sticky-actions row between">
-        {!isNew ? <button className="btn danger" onClick={remove} disabled={busy}>Delete</button> : <span />}
-        <button className="btn cta" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
-      </div>
-
+      <SaveBar
+        summary={`${defectCount} defect${defectCount === 1 ? '' : 's'}, ${defectPcs.total} pcs`}
+        detail={form.result ? `Result: ${resultLabel(form.result)}` : 'No result yet'}
+        err={err} onCloseErr={() => setErr('')} onSave={save} busy={busy}
+      />
       <SavingOverlay progress={progress} />
-      <Lightbox photo={lightbox && lightbox.photo} photos={lightbox && lightbox.photos} onClose={() => setLightbox(null)} />
     </div>
   );
 }

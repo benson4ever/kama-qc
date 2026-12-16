@@ -17,7 +17,7 @@ services:
       retries: 12
 
   qc_app:
-    image: kama-qc-app:local  # docker build -t kama-qc-app:local -f src/backend/Dockerfile src
+    image: qc-app:local  # docker build -t qc-app:local -f src/backend/Dockerfile src
     container_name: qc_app
     restart: unless-stopped
     init: true
@@ -32,6 +32,26 @@ services:
     depends_on:
       qc_postgres:
         condition: service_healthy
+
+  # Optional: lets Claude read the reports. First follow "Claude connector" in
+  # deploy/README.md, then remove the # signs here and in Caddyfile.
+  # qc_connector:
+  #   image: qc-app:local
+  #   container_name: qc_connector
+  #   command: ["node", "src/connector/server.js"]
+  #   restart: unless-stopped
+  #   init: true
+  #   user: node
+  #   read_only: true
+  #   cap_drop: [ALL]
+  #   security_opt: ["no-new-privileges:true"]
+  #   mem_limit: 192m
+  #   env_file: connector.env
+  #   volumes:
+  #     - ./connector-data:/data
+  #   depends_on:
+  #     qc_postgres:
+  #       condition: service_healthy
 
   caddy:
     image: caddy:2-alpine

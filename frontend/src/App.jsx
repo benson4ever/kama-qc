@@ -14,8 +14,8 @@ import Admin from './pages/Admin';
 import Account from './pages/Account';
 
 function Protected() {
-  const { user, loading } = useAuth();
-  if (loading) return <div className="screen-center">Loading…</div>;
+  const { user, loading, offline } = useAuth();
+  if (loading) return <div className="screen-center" role="status">{offline ? 'No connection, trying again… 没有网络连接，正在重试…' : 'Loading…'}</div>;
   if (!user) return <Navigate to="/login" replace />;
   return (
     <>

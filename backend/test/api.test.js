@@ -9,7 +9,7 @@ const { TEST_DB_PORT } = process.env;
 const skip = !TEST_DB_PORT && 'TEST_DB_PORT is not set';
 Object.assign(process.env, {
   DB_HOST: '127.0.0.1', DB_PORT: TEST_DB_PORT || '1', DB_NAME: 'qctest', DB_USER: 'qctest', DB_PASSWORD: 'qctest',
-  JWT_SECRET: 'test', OSS_BUCKET: '', PHOTO_TEST: '', ADMIN_EMAIL: 'admin@qc.test', ADMIN_PASSWORD: 'test-admin-pw',
+  JWT_SECRET: 'test', OSS_BUCKET: '', ADMIN_EMAIL: 'admin@qc.test', ADMIN_PASSWORD: 'test-admin-pw',
   UPLOADS_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'qc-api-')),
 });
 const sharp = require('sharp');
@@ -111,6 +111,19 @@ test('sessions: wrong current password keeps you in, deactivation and role chang
   assert.equal((await call('GET', '/inspections', { token })).status, 401);
   await call('PATCH', `/users/${u.id}`, { body: { active: true } });
   assert.equal((await call('GET', '/inspections', { token })).status, 200);
+});
+test('dashboard: fails clear on a later pass for the same order, old ones are not listed', { skip }, async () => {
+  const insp = async (po_number, result, date_from) =>
+    (await call('POST', '/inspections', { body: { ...report(), po_number, result, date_from } })).data.id;
+  const open = async () => (await call('GET', '/dashboard')).data.failed_entries.inspections.filter((i) => !i.passed).map((i) => i.id);
+  const word = await insp('Abc', 'fail', '2026-11-01');
+  const none = await insp('N/A', 'fail', '2026-11-01');
+  const old = await insp(`OLD${run}`, 'fail', '2026-09-01');
+  let list = await open();
+  assert.ok(list.includes(word) && list.includes(none) && !list.includes(old));
+  await insp(' ABC', 'pass', '2026-11-02'); await insp('N/A', 'pass', '2026-11-02');
+  list = await open();
+  assert.ok(!list.includes(word) && list.includes(none));
 });
 test('login: 10 wrong tries block that email from that address only', { skip }, async () => {
   for (let i = 0; i < 10; i += 1) assert.equal((await login('admin@qc.test', 'wrong', '10.0.0.1')).status, 401);

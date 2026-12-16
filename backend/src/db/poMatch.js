@@ -4,7 +4,9 @@
    field is split into tokens on spaces, commas, semicolons, slashes, "&" and
    "+" (lower-cased, trimmed). Tokens without a digit are ignored so words like
    "PO" never match. Two entries are "the same PO" when their token arrays
-   overlap (Postgres `&&`). Entries without a PO never match anything.
+   overlap (Postgres `&&`), when one is recorded as the reinspection of the
+   other, or when both have the same PO text without digits ("HTC"; not "N/A",
+   "TBC" etc.). Entries without a PO only match through a recorded link.
 
    A fail is "resolved" when a pass for the same supplier and same PO was
    recorded on a later date (inspection date, falling back to creation; same
@@ -14,6 +16,15 @@
 // text[] of PO tokens for a column expression, e.g. PO_TOKENS('i.po_number')
 const PO_TOKENS = (col) =>
   `(SELECT COALESCE(array_agg(t), '{}') FROM unnest(regexp_split_to_array(lower(btrim(${col})), '[[:space:],;/&+]+')) t WHERE t ~ '[0-9]')`;
+
+/* Is the later entry `p` about the same order as the fail `f`? fTok and pTok are
+   the laterals holding their PO_TOKENS as `arr`. */
+const SAME_PO = (f, fTok, p, pTok) =>
+  `(${pTok}.arr && ${fTok}.arr
+    OR ${p}.reinspection_of = ${f}.id
+    OR (lower(btrim(${p}.po_number)) = lower(btrim(${f}.po_number))
+        AND ${f}.po_number !~ '[0-9]'
+        AND lower(btrim(${f}.po_number)) NOT IN ('', '-', 'po', 'n/a', 'na', 'tba', 'tbc', 'none', 'unknown', 'test')))`;
 
 // (date, created_at) tuple used to order attempts on the same PO
 const ATTEMPT_ORDER = (alias) => `(COALESCE(${alias}.date_from, ${alias}.created_at::date), ${alias}.created_at)`;
@@ -28,8 +39,8 @@ const LATER_PASS_EXISTS = (f, tokAlias) =>
      WHERE lp.supplier_id = ${f}.supplier_id
        AND lp.id <> ${f}.id
        AND lp.result = 'pass'
-       AND lptok.arr && ${tokAlias}.arr
+       AND ${SAME_PO(f, tokAlias, 'lp', 'lptok')}
        AND ${ATTEMPT_ORDER('lp')} > ${ATTEMPT_ORDER(f)}
    )`;
 
-module.exports = { PO_TOKENS, ATTEMPT_ORDER, LATER_PASS_EXISTS };
+module.exports = { PO_TOKENS, SAME_PO, ATTEMPT_ORDER, LATER_PASS_EXISTS };

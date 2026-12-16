@@ -22,7 +22,6 @@ app.use('/api/inspections', require('./routes/inspections'));
 app.use('/api/dashboard', require('./routes/dashboard'));
 app.use('/api/kpis', require('./routes/kpis'));
 app.use('/api/uploads', require('./routes/uploads'));
-if (require('./config').photoTest) app.use('/api/photo-test', require('./routes/photoTest'));
 app.use('/api', require('./routes/exports')); // PDF exports: /inspections/:id/pdf, /pp-samples/:id/pdf
 
 // unknown API route -> JSON 404 (before SPA fallback)

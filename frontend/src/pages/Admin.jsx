@@ -5,11 +5,11 @@ export default function Admin() {
   const [tab, setTab] = useState('users');
   return (
     <div>
-      <h1>Admin</h1>
-      <div className="toggle" style={{ marginBottom: '1rem' }}>
-        <button className={tab === 'users' ? 'on-blue' : ''} onClick={() => setTab('users')}>Users</button>
-        <button className={tab === 'suppliers' ? 'on-blue' : ''} onClick={() => setTab('suppliers')}>Suppliers</button>
-        <button className={tab === 'defects' ? 'on-blue' : ''} onClick={() => setTab('defects')}>Defects</button>
+      <h1 style={{ marginBottom: 12 }}>Admin</h1>
+      <div className="tabs">
+        <button className={tab === 'users' ? 'on' : ''} onClick={() => setTab('users')}>Users</button>
+        <button className={tab === 'suppliers' ? 'on' : ''} onClick={() => setTab('suppliers')}>Suppliers</button>
+        <button className={tab === 'defects' ? 'on' : ''} onClick={() => setTab('defects')}>Defects</button>
       </div>
       {tab === 'users' && <UsersAdmin />}
       {tab === 'suppliers' && <SuppliersAdmin />}
@@ -52,7 +52,7 @@ function UsersAdmin() {
           <input style={{ flex: '1 1 180px' }} placeholder="Email" type="email" autoCapitalize="none" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required />
           <input style={{ flex: '1 1 140px' }} placeholder="Name (EN)" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
           <input style={{ flex: '1 1 120px' }} placeholder="名字 (中文)" value={f.name_zh} onChange={(e) => setF({ ...f, name_zh: e.target.value })} />
-          <select style={{ flex: '0 0 110px' }} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>
+          <select style={{ flex: '1 0 120px' }} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>
             <option value="staff">staff</option><option value="admin">admin</option>
           </select>
           <input style={{ flex: '1 1 140px' }} placeholder="Password (min 8)" type="text" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required />
@@ -70,7 +70,7 @@ function UsersAdmin() {
                 <button className="btn small" onClick={() => patch(u.id, e)}>Save</button>
               </div>
               <div className="row wrap" style={{ gap: '.5rem' }}>
-                <select value={u.role} onChange={(ev) => patch(u.id, { role: ev.target.value })}>
+                <select style={{ flex: '1 0 120px' }} value={u.role} onChange={(ev) => patch(u.id, { role: ev.target.value })}>
                   <option value="staff">staff</option><option value="admin">admin</option>
                 </select>
                 <button className="btn small" onClick={() => patch(u.id, { active: !u.active })}>
@@ -81,7 +81,7 @@ function UsersAdmin() {
             </div>
             <div className="row" style={{ gap: '.5rem', marginTop: '.4rem', alignItems: 'center' }}>
               <span className="muted" style={{ fontSize: '.85rem' }}>{u.email}</span>
-              {!u.active && <span className="badge muted">inactive</span>}
+              {!u.active && <span className="tag">inactive</span>}
             </div>
           </div>
         );
@@ -125,7 +125,7 @@ function SuppliersAdmin() {
               <button className="btn small" onClick={() => patch(s.id, e)}>Save</button>
               <button className="btn small" onClick={() => patch(s.id, { active: !s.active })}>{s.active ? 'Deactivate' : 'Activate'}</button>
               <button className="btn small danger" onClick={() => remove(s.id)}>Delete</button>
-              {!s.active && <span className="badge muted">inactive</span>}
+              {!s.active && <span className="tag">inactive</span>}
             </div>
           </div>
         );
@@ -159,8 +159,8 @@ function DefectsAdmin() {
           <code style={{ flex: '0 0 auto', fontSize: '.8rem', color: 'var(--muted)' }}>{d.code}</code>
           <input style={{ flex: '1 1 140px' }} value={e.name_en} onChange={(ev) => setEdits({ ...edits, [d.id]: { ...e, name_en: ev.target.value } })} />
           <input style={{ flex: '1 1 100px' }} placeholder="中文" value={e.name_zh} onChange={(ev) => setEdits({ ...edits, [d.id]: { ...e, name_zh: ev.target.value } })} />
-          <input style={{ flex: '0 0 70px' }} type="number" value={e.sort_order} onChange={(ev) => setEdits({ ...edits, [d.id]: { ...e, sort_order: ev.target.value } })} />
-          <select value={d.classification} onChange={(ev) => patch(d.id, { classification: ev.target.value })}>
+          <input style={{ flex: '0 0 84px' }} type="number" value={e.sort_order} onChange={(ev) => setEdits({ ...edits, [d.id]: { ...e, sort_order: ev.target.value } })} />
+          <select style={{ flex: '1 0 110px' }} value={d.classification} onChange={(ev) => patch(d.id, { classification: ev.target.value })}>
             <option value="major">major</option><option value="minor">minor</option>
           </select>
           <button className="btn small" onClick={() => patch(d.id, e)}>Save</button>
@@ -177,10 +177,10 @@ function DefectsAdmin() {
         <input style={{ flex: '1 1 120px' }} placeholder="code" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} required />
         <input style={{ flex: '1 1 140px' }} placeholder="Name (EN)" value={f.name_en} onChange={(e) => setF({ ...f, name_en: e.target.value })} required />
         <input style={{ flex: '1 1 100px' }} placeholder="中文" value={f.name_zh} onChange={(e) => setF({ ...f, name_zh: e.target.value })} />
-        <select value={f.classification} onChange={(e) => setF({ ...f, classification: e.target.value })}>
+        <select style={{ flex: '1 0 110px' }} value={f.classification} onChange={(e) => setF({ ...f, classification: e.target.value })}>
           <option value="major">major</option><option value="minor">minor</option>
         </select>
-        <input style={{ flex: '0 0 70px' }} type="number" placeholder="#" value={f.sort_order} onChange={(e) => setF({ ...f, sort_order: e.target.value })} />
+        <input style={{ flex: '0 0 84px' }} type="number" placeholder="#" value={f.sort_order} onChange={(e) => setF({ ...f, sort_order: e.target.value })} />
         <button className="btn">Add defect</button>
       </form>
       <h2>Major 主要</h2>

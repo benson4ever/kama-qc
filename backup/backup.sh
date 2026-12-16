@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Kama QC backup: pg_dump + uploads-volume archive, pushed off-server.
+# QC Tracker backup: pg_dump + uploads-volume archive, pushed off-server.
 # The previous host deleted everything, so an on-server-only backup is worthless.
 set -euo pipefail
 

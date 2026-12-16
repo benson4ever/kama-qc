@@ -10,7 +10,7 @@ async function boot() {
     await runSeeds();        // idempotent
     await cleanRequestKeys();
     app.listen(config.port, () => {
-      console.log(`Kama QC backend listening on :${config.port} (${config.env}), photos: ${config.oss.enabled ? `OSS bucket ${config.oss.bucket}` : 'local disk'}`);
+      console.log(`${require('./brand').name} backend listening on :${config.port} (${config.env}), photos: ${config.oss.enabled ? `OSS bucket ${config.oss.bucket}` : 'local disk'}`);
     });
   } catch (err) {
     console.error('Fatal error during startup:', err);

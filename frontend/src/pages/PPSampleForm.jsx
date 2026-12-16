@@ -4,12 +4,15 @@ import { api } from '../api/client';
 import { useDraft } from '../hooks/useDraft';
 import PhotoUploader, { photosPreparing, PREPARING_MESSAGE } from '../components/PhotoUploader';
 import ResultToggle from '../components/ResultToggle';
-import Lightbox from '../components/Lightbox';
+import { goToSection } from '../components/SectionTabs';
+import SaveBar from '../components/SaveBar';
+import Icon from '../components/Icon';
 import SavingOverlay from '../components/SavingOverlay';
 import { useSaver, savedPhoto, isNewPhoto, markPhoto, unsavePhotos } from '../lib/useSaver';
 import { uid } from '../lib/uid';
+import { resultLabel } from '../lib/format';
 
-const EMPTY = { supplier_id: '', po_number: '', style_id: '', fit: '', issues_text: '', result: 'approved' };
+const EMPTY = { supplier_id: '', po_number: '', style_id: '', fit: '', issues_text: '', result: '' }; // the result is chosen by the inspector, never preset
 const DRAFT_KEY = 'draft:pp_sample';
 
 const DISCARD_MESSAGE = 'Discard this report? The text and photos you added will be deleted. 放弃此报告？已填写的内容和照片将被删除。';
@@ -22,8 +25,6 @@ export default function PPSampleForm() {
   const [form, setForm] = useState(EMPTY);
   const [photos, setPhotos] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
-  const [lightbox, setLightbox] = useState(null); // { photo, photos }
-  const openLightbox = (photo, photos) => setLightbox({ photo, photos });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(isNew);
@@ -93,7 +94,8 @@ export default function PPSampleForm() {
 
   async function save() {
     setErr('');
-    if (!form.supplier_id) { setErr('Please choose a supplier.'); return; }
+    if (!form.supplier_id) { setErr('Please choose a supplier. 请选择供应商。'); goToSection('details'); return; }
+    if (!form.result) { setErr('Please choose Approved or Not approved. 请选择批准或不批准。'); goToSection('result'); return; }
     if (photosPreparing()) { setErr(PREPARING_MESSAGE); return; }
     setBusy(true);
     try {
@@ -141,52 +143,56 @@ export default function PPSampleForm() {
   if (!ready) return <p className="muted">Loading…</p>;
 
   return (
-    <div>
-      <div className="report-top row between">
-        <button type="button" className="btn" onClick={cancel} disabled={busy}>‹ Cancel</button>
+    <div className="form-page">
+      <div className="row between">
+        <button type="button" className="btn ghost flush-left" onClick={cancel} disabled={busy}><Icon name="back" size={18} />Cancel</button>
+        {!isNew && <button type="button" className="btn ghost danger" onClick={remove} disabled={busy}>Delete</button>}
       </div>
-      <h1>{isNew ? 'New PP sample' : 'Edit PP sample'}</h1>
-      {draftRestored && <div className="notice">Restored an unsaved draft.</div>}
-      {err && <div className="error">{err}</div>}
+      <h1 style={{ margin: '4px 0 16px' }}>{isNew ? 'New PP sample' : 'Edit PP sample'}</h1>
+      {draftRestored && <div className="notice">Restored an unsaved draft. 已恢复未保存的草稿。</div>}
 
-      <h2>Details</h2>
-      <div className="fset">
-        <label className="field"><span>Supplier</span>
-          <select value={form.supplier_id} onChange={(e) => set('supplier_id', e.target.value)}>
-            <option value="">Select supplier…</option>
-            {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}{s.name_zh ? ` (${s.name_zh})` : ''}</option>)}
-          </select>
-        </label>
-        <label className="field"><span>PO number</span>
-          <input value={form.po_number} onChange={(e) => set('po_number', e.target.value)} placeholder="Free text" />
-        </label>
-        <label className="field"><span>Style ID</span>
-          <input value={form.style_id} onChange={(e) => set('style_id', e.target.value)} />
-        </label>
-        <label className="field"><span>Style / 款式</span>
-          <input value={form.fit} onChange={(e) => set('fit', e.target.value)} />
-        </label>
-        <label className="field" style={{ marginBottom: 0 }}><span>Comments / Issues Found</span>
+      <section className="tile section" id="details">
+        <h2>Details</h2>
+        <div className="cols">
+          <label className="field"><span>Supplier</span>
+            <select value={form.supplier_id} onChange={(e) => set('supplier_id', e.target.value)}>
+              <option value="">Select supplier…</option>
+              {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}{s.name_zh ? ` (${s.name_zh})` : ''}</option>)}
+            </select>
+          </label>
+          <label className="field"><span>PO number</span>
+            <input value={form.po_number} onChange={(e) => set('po_number', e.target.value)} />
+          </label>
+          <label className="field"><span>Style ID</span>
+            <input value={form.style_id} onChange={(e) => set('style_id', e.target.value)} />
+          </label>
+          <label className="field"><span>Style / 款式</span>
+            <input value={form.fit} onChange={(e) => set('fit', e.target.value)} />
+          </label>
+        </div>
+        <label className="field last"><span>Comments / issues found</span>
           <textarea value={form.issues_text} onChange={(e) => set('issues_text', e.target.value)} />
         </label>
-      </div>
+      </section>
 
-      <h2>Photos</h2>
-      <div className="fset">
-        <PhotoUploader photos={photos} onChange={onPhotosChange} onOpen={openLightbox} />
-      </div>
+      <section className="tile">
+        <h2 style={{ marginBottom: 0 }}>Photos</h2>
+        <p className="help">Tap a photo to add a caption.</p>
+        <PhotoUploader photos={photos} onChange={onPhotosChange} />
+      </section>
 
-      <h2>Result</h2>
-      <ResultToggle value={form.result} onChange={(v) => set('result', v)}
-        options={[{ value: 'approved', label: 'Approved', color: 'green' }, { value: 'not_approved', label: 'Not approved', color: 'red' }]} />
+      <section className="tile section" id="result">
+        <h2>Result</h2>
+        <ResultToggle label="Result" value={form.result} onChange={(v) => { set('result', v); setErr(''); }}
+          options={[{ value: 'approved', label: 'Approved', color: 'green' }, { value: 'not_approved', label: 'Not approved', color: 'red' }]} />
+      </section>
 
-      <div className="sticky-actions row between">
-        {!isNew ? <button className="btn danger" onClick={remove} disabled={busy}>Delete</button> : <span />}
-        <button className="btn cta" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
-      </div>
-
+      <SaveBar
+        summary={`${photos.length} photo${photos.length === 1 ? '' : 's'}`}
+        detail={form.result ? `Result: ${resultLabel(form.result)}` : 'No result yet'}
+        err={err} onCloseErr={() => setErr('')} onSave={save} busy={busy}
+      />
       <SavingOverlay progress={progress} />
-      <Lightbox photo={lightbox && lightbox.photo} photos={lightbox && lightbox.photos} onClose={() => setLightbox(null)} />
     </div>
   );
 }

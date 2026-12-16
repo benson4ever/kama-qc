@@ -1,7 +1,11 @@
 qc.example.com {
+	# Claude connector (optional)
+	# @connector path /mcp /api/connector/* /.well-known/oauth-* /.well-known/openid-configuration
+	# reverse_proxy @connector qc_connector:3000
+
 	encode zstd gzip
 	request_body {
-		max_size 55MB
+		max_size 20MB
 	}
 	reverse_proxy qc_app:3000
 }

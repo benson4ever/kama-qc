@@ -29,14 +29,14 @@ export default function Account() {
 
   return (
     <div>
-      <h1>Account</h1>
+      <h1 style={{ marginBottom: 20 }}>Account</h1>
       <div className="card">
         <div className="stack">
           <strong>{user && user.name ? user.name : '—'} {user && user.name_zh && <span className="zh">{user.name_zh}</span>}</strong>
           <span className="muted">{user && user.email}</span>
-          <span className="badge muted" style={{ alignSelf: 'flex-start' }}>{user && user.role}</span>
+          <span className="tag" style={{ alignSelf: 'flex-start' }}>{user && user.role}</span>
         </div>
-        <button className="btn danger" style={{ marginTop: '0.8rem' }} onClick={logout}>Log out</button>
+        <button className="btn danger" style={{ marginTop: 16 }} onClick={logout}>Log out</button>
       </div>
       <h2>Change password</h2>
       <form className="card" onSubmit={submit}>
@@ -45,7 +45,7 @@ export default function Account() {
         <label className="field"><span>Current password</span><input type="password" value={cur} onChange={(e) => setCur(e.target.value)} required /></label>
         <label className="field"><span>New password (min 8 characters)</span><input type="password" value={nw} onChange={(e) => setNw(e.target.value)} required /></label>
         <label className="field"><span>Confirm new password</span><input type="password" value={c2} onChange={(e) => setC2(e.target.value)} required /></label>
-        <button className="btn cta" disabled={busy}>Update password</button>
+        <button className="btn primary" disabled={busy}>Update password</button>
       </form>
     </div>
   );

@@ -11,6 +11,7 @@ const startPhotoSession = () => api.post('/auth/photo-session', {}).catch(() => 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [offline, setOffline] = useState(false);
 
   const logout = useCallback(() => {
     api.post('/auth/logout', {}).catch(() => {});
@@ -26,15 +27,20 @@ export function AuthProvider({ children }) {
     let active = true;
     (async () => {
       if (!getToken()) { setLoading(false); return; }
-      try {
-        // both in parallel: one round trip instead of two on slow mobile links
-        const [{ user }] = await Promise.all([api.get('/auth/me'), startPhotoSession()]);
-        if (active) setUser(user);
-      } catch {
-        setToken(null);
-      } finally {
-        if (active) setLoading(false);
+      while (active) {
+        try {
+          // both in parallel: one round trip instead of two on slow mobile links
+          const [{ user }] = await Promise.all([api.get('/auth/me'), startPhotoSession()]);
+          if (active) setUser(user);
+          break;
+        } catch (e) {
+          // Only a refused login signs out. No signal or a restarting server: keep trying.
+          if (e.status >= 400 && e.status < 500) { setToken(null); break; }
+          if (active) setOffline(true);
+          await new Promise((r) => setTimeout(r, 3000));
+        }
       }
+      if (active) { setOffline(false); setLoading(false); }
     })();
     return () => { active = false; };
   }, []);
@@ -48,7 +54,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, setUser }}>
+    <AuthContext.Provider value={{ user, loading, offline, login, logout, setUser }}>
       {children}
     </AuthContext.Provider>
   );

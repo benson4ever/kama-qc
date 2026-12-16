@@ -9,7 +9,8 @@ const samePhoto = (a, b) => a === b || (a && b && ((a.id && a.id === b.id) || (a
 
 // photo: the photo that was tapped (null = closed).
 // photos: optional list it belongs to, for prev/next (swipe, arrow keys, buttons).
-export default function Lightbox({ photo, photos, onClose }) {
+// onCaption(index, text): when given, the caption can be edited here.
+export default function Lightbox({ photo, photos, onClose, onCaption }) {
   const list = photos && photos.length ? photos : photo ? [photo] : [];
   const [idx, setIdx] = useState(0);
   const current = list[idx] || photo;
@@ -43,6 +44,7 @@ export default function Lightbox({ photo, photos, onClose }) {
   useEffect(() => {
     if (!photo) return undefined;
     const onKey = (e) => {
+      if (e.target.tagName === 'INPUT' && e.key !== 'Escape') return; // typing a caption
       if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); }
       else if (e.key === 'ArrowRight') { e.preventDefault(); go(1); }
       else if (e.key === 'Escape') { e.preventDefault(); onClose(); }
@@ -175,6 +177,13 @@ export default function Lightbox({ photo, photos, onClose }) {
                strokeLinecap="round" strokeLinejoin="round"><path d="M9 5l7 7-7 7" /></svg>
         </button>
       )}
+      {onCaption ? (
+        <label className="field cap-edit" onClick={stop}><span>Caption</span>
+          <input value={current.caption || ''} placeholder="Add a caption 添加说明" enterKeyHint="done"
+            onChange={(e) => onCaption(idx, e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+        </label>
+      ) : current.caption && <div className="cap" onClick={stop}>{current.caption}</div>}
       {url && (
         <img
           key={url}
@@ -192,7 +201,7 @@ export default function Lightbox({ photo, photos, onClose }) {
           onPointerCancel={onPointerUp}
         />
       )}
-      {current.caption && <div className="cap" onClick={stop}>{current.caption}</div>}
+
     </div>
   );
 }

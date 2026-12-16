@@ -7,7 +7,7 @@ export function fmtDate(d) {
 
 export function fmtRange(from, to) {
   if (!from && !to) return '';
-  if (from && to) return `${fmtDate(from)} – ${fmtDate(to)}`;
+  if (from && to && fmtDate(from) !== fmtDate(to)) return `${fmtDate(from)} – ${fmtDate(to)}`;
   return fmtDate(from || to);
 }
 
@@ -15,7 +15,5 @@ export function resultLabel(r) {
   return { approved: 'Approved', not_approved: 'Not approved', pass: 'Pass', fail: 'Fail' }[r] || r;
 }
 
-export function resultBadgeClass(result, type) {
-  if (result === 'fail' && type === 'inline') return 'fail-inline';
-  return result;
-}
+export const fmtN = (n) => Number(n).toLocaleString('en-US');
+export const plural = (n, word) => `${fmtN(n)} ${word}${n === 1 ? '' : 's'}`;

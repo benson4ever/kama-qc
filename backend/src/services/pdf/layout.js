@@ -6,10 +6,10 @@ const PDFDocument = require('pdfkit');
 const path = require('path');
 const sharp = require('sharp');
 const photoStorage = require('../photoStorage');
+const brand = require('../../brand');
 
 const C = {
-  ink: '#25241F', body: '#4A4842', muted: '#8B877D',
-  hairline: '#E2DED4', surface: '#F1EFE9', paper: '#FAF9F6',
+  ...brand.pdf, // ink, body, muted, hairline, surface, paper
   confirm: '#4F7A4A', destruct: '#A2372A', caution: '#E8B33D',
 };
 
@@ -21,7 +21,7 @@ const FONTS = {
 function createDoc(title) {
   const doc = new PDFDocument({
     size: 'A4', margin: 48, bufferPages: true,
-    info: { Title: title, Author: 'Kama QC' },
+    info: { Title: title, Author: brand.name },
   });
   doc.registerFont('body', FONTS.body);
   doc.registerFont('bold', FONTS.bold);
@@ -136,7 +136,7 @@ async function photoGrid(doc, photos, { cols = 3 } = {}) {
 function header(doc, { reportType, title, subtitle, generatedFor, badgeText, badgeKind }) {
   const l = left(doc);
   const right = doc.page.width - doc.page.margins.right;
-  doc.font('bold').fontSize(9).fillColor(C.muted).text('Kama QC', l, doc.y, { lineBreak: false });
+  doc.font('bold').fontSize(9).fillColor(C.muted).text(brand.name, l, doc.y, { lineBreak: false });
   doc.font('body').fontSize(9).fillColor(C.muted)
     .text(` · ${reportType}`, { lineBreak: false });
   const dateStr = new Date().toISOString().slice(0, 10);
